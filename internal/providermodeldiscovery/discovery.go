@@ -349,17 +349,19 @@ func anthropicModelsEndpoint(baseURL string) (string, error) {
 }
 
 type modelsResponseItem struct {
-	ID                 string   `json:"id"`
-	Slug               string   `json:"slug"`
-	DisplayName        string   `json:"display_name"`
-	Name               string   `json:"name"`
-	Description        string   `json:"description"`
-	Visibility         string   `json:"visibility"`
-	Status             string   `json:"status"`
-	ContextWindow      int      `json:"context_window"`
-	ContextWindowAlt   int      `json:"contextWindow"`
-	ContextLength      int      `json:"context_length"`
-	MaxContextLength   int      `json:"max_context_length"`
+	ID               string `json:"id"`
+	Slug             string `json:"slug"`
+	DisplayName      string `json:"display_name"`
+	Name             string `json:"name"`
+	Description      string `json:"description"`
+	Visibility       string `json:"visibility"`
+	Status           string `json:"status"`
+	ContextWindow    int    `json:"context_window"`
+	ContextWindowAlt int    `json:"contextWindow"`
+	ContextLength    int    `json:"context_length"`
+	MaxContextLength int    `json:"max_context_length"`
+	// MaxModelLen is how vLLM reports the served context window in /v1/models.
+	MaxModelLen        int      `json:"max_model_len"`
 	Free               bool     `json:"free"`
 	IsFree             bool     `json:"is_free"`
 	ToolCall           bool     `json:"tool_call"`
@@ -434,6 +436,7 @@ func parseModelsResponse(body []byte) ([]Model, error) {
 			item.ContextWindowAlt,
 			item.ContextLength,
 			item.MaxContextLength,
+			item.MaxModelLen,
 		)
 		toolCall := item.ToolCall || item.ToolCallCamel || item.Tools ||
 			discoveryContainsFold(item.SupportedParameters, "tools")

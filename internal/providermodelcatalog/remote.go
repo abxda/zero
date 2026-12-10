@@ -41,6 +41,15 @@ func FetchRemote(ctx context.Context, provider providercatalog.Descriptor, optio
 		return FetchOpenRouter(ctx, defaultedOpenRouterURL(provider, options.OpenRouterURL), options)
 	}
 
+	// A bring-your-own endpoint (custom-openai-compatible, custom-anthropic-compatible)
+	// has no entry in any third-party catalog: its id is a placeholder, not a
+	// provider. Downloading the whole models.dev index to look it up always ends
+	// in "provider not found" and costs every headless run on a local or private
+	// server a blocking request to the internet before its first model call.
+	if provider.Custom {
+		return nil, fmt.Errorf("provider %s is a custom endpoint and has no remote catalog", provider.ID)
+	}
+
 	providerID := ModelsDevProviderID(provider)
 	if providerID == "" {
 		return nil, fmt.Errorf("provider %s does not have a models.dev catalog mapping", provider.ID)
