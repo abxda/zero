@@ -128,6 +128,7 @@ func (m model) handleBTWCommand(question string) (model, tea.Cmd) {
 	side.lastUsageSeen = false
 	side.unpricedRequests = 0
 	side.unpricedTokens = 0
+	side.sessionRequests, side.sessionInputTokens, side.sessionOutputTokens, side.sessionTotalTokens = 0, 0, 0, 0
 	side.compactRequests = 0
 	side.compactFrame = 0
 	side.lastCompactResult = nil

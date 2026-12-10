@@ -1166,6 +1166,10 @@ func (m model) recordUsageEvent(modelID string, event zeroruntime.Usage) (model,
 	}
 	m.lastUsage = normalized
 	m.lastUsageSeen = true
+	m.sessionRequests++
+	m.sessionInputTokens += normalized.InputTokens
+	m.sessionOutputTokens += normalized.OutputTokens
+	m.sessionTotalTokens += normalized.TotalTokens
 	if _, err := m.usageTracker.Record(usage.RecordInput{
 		ModelID: modelID,
 		Usage:   runtimeUsage,

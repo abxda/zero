@@ -42,7 +42,7 @@ func runSetup(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) i
 		return exitSuccess
 	}
 	if strings.TrimSpace(options.catalogID) == "" {
-		return runInteractiveTUIWithSetup(stderr, deps, "", nil, "", true, false)
+		return runInteractiveTUIWithSetup(stderr, deps, "", nil, "", true, false, false)
 	}
 
 	result, err := saveSetupProvider(deps, tui.SetupSelection{

@@ -89,6 +89,11 @@ func (m model) modelContextWindow(modelName string) int {
 	if window := m.ollamaContextWindowByModel[trimmed]; window > 0 {
 		return window
 	}
+	// The launch model's window as its own server reported it at startup (a local
+	// or internal endpoint the catalog does not know).
+	if m.contextWindowHint > 0 && strings.EqualFold(trimmed, m.contextWindowHintModel) {
+		return m.contextWindowHint
+	}
 	// Unknown: report 0 so display gauges show no denominator. Compaction enablement
 	// applies its own positive fallback via modelregistry.AgentContextWindow.
 	return 0

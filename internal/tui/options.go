@@ -66,6 +66,14 @@ type Options struct {
 	PeerService         *peermsg.Service
 
 	AgentOptions agent.Options
+	// Lean marks a session started with --lean: the agent runs with the compact
+	// prompt and tool set, and the status line shows plain-language token
+	// counters (context in use and session total).
+	Lean bool
+	// ContextWindowHint is the launch model's context window as reported by its
+	// own server, for models the catalog does not know (a local or internal
+	// endpoint). Zero means unknown. It only feeds the context gauge.
+	ContextWindowHint int
 	// LoadSkills returns the installed skills (default skills dir merged with any
 	// plugin skill roots), bodies included, for /skills and direct /<skill-name>
 	// invocation. Called lazily per use so newly installed skills are picked up

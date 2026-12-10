@@ -264,6 +264,20 @@ func (m model) statusLine(width int) string {
 		}
 	}
 
+	if m.lean && !m.exitConfirmActive && !m.cancelConfirmActive {
+		left += zeroTheme.muted.Render(" · ") + zeroTheme.accent.Render("lean")
+	}
+
+	// Lean sessions replace the symbolic gauge with counters in words, so someone
+	// who has never seen a context window can still read how much is in use and
+	// how much the session has spent.
+	if m.lean {
+		if right := m.leanTokenStatus(tier, separator); right != "" {
+			return fitStyledLine(joinHeaderLine(left, right, width), width)
+		}
+		return fitStyledLine(left, width)
+	}
+
 	rightGroups := []string{}
 	// Context-fill gauge: surface it down to the narrow tier, where it is most
 	// useful for deciding whether a session needs compaction.

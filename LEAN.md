@@ -10,7 +10,7 @@ Este documento es el punto de entrada para quien continúe el trabajo. **La secc
 
 | Cambio | Dónde | Aplica |
 |---|---|---|
-| Opción `--lean` en `zero exec` (también `ZERO_LEAN=1`): prompt base y política de confirmación compactos | `internal/agent/lean.go`, `system_prompt_lean.md`, `confirmation_policy_lean.md`, `system_prompt.go` | Solo con `--lean` |
+| Opción `--lean` en `zero exec` y en la interfaz interactiva (también `ZERO_LEAN=1`): prompt base y política de confirmación compactos | `internal/agent/lean.go`, `system_prompt_lean.md`, `confirmation_policy_lean.md`, `system_prompt.go` | Solo con `--lean` |
 | 6 herramientas por defecto en lean: `read_file`, `write_file`, `edit_file`, `exec_command`, `write_stdin`, `view_image`. `--enabled-tools` cambia la lista | `internal/agent/lean.go`, `internal/cli/exec.go` | Solo con `--lean` |
 | Esquemas compactos de `exec_command` y `write_stdin`; conservan `sandbox_permissions`, `additional_permissions`, `justification` y `prefix_rule` | `internal/agent/lean.go`, `loop.go` | Solo con `--lean` |
 | No se envían bloques vacíos: semilla de workspace, mapa de repo sin archivos, `<specialists>` si `Task` no está visible | `internal/agent/system_prompt.go` | Solo con `--lean` |
@@ -19,6 +19,8 @@ Este documento es el punto de entrada para quien continúe el trabajo. **La secc
 | `update_plan` acepta identificadores numéricos | `internal/tools/update_plan.go` | Siempre |
 | Un endpoint personalizado ya no descarga el índice de `models.dev` en cada arranque | `internal/providermodelcatalog/remote.go` | Siempre |
 | Se lee `max_model_len`, el campo con que vLLM reporta la ventana de contexto | `internal/providermodeldiscovery/discovery.go` | Siempre |
+| Interfaz interactiva en lean: contadores de tokens en palabras en la barra de estado y comando `/tokens` (sección 4.1) | `internal/tui/tokens_view.go`, `view.go`, `internal/cli/app.go` | `/tokens` siempre; la barra solo con `--lean` |
+| Con el sandbox apagado, la interfaz pregunta antes de usar una herramienta en vez de denegarla siempre (sección 4.2) | `internal/agent/loop.go` | Siempre |
 
 Tamaños medidos con un modelo local: el texto de sistema pasa de unos 17 500 caracteres a unos 2 700, y el primer prompt completo de unos 9 650 tokens a unos 2 080.
 
@@ -47,7 +49,8 @@ El riesgo real es la segunda fila. Con la búsqueda web activa, un modelo que tr
 | `zero exec --lean --enabled-tools ...` sin herramientas de Exa | No se conecta | No se conecta |
 | `zero exec --lean --enabled-tools ...,mcp_exa_web_search_exa` | **Se conecta**, con aviso en la salida de error | No se conecta |
 | `zero exec` sin `--lean` | **Se conecta en cada arranque**, igual que el original | **Refresco en segundo plano** cada 24 horas |
-| Interfaz interactiva (`zero`) | **Se conecta**, igual que el original | Sin revisar |
+| Interfaz interactiva con `zero --lean` | No se conecta | No se conecta |
+| Interfaz interactiva sin `--lean` | **Se conecta**, igual que el original | **Refresco en segundo plano** |
 
 Comprobado con la caché vacía y traza de llamadas al sistema: un `zero exec --lean` contra un modelo local solo abre conexiones hacia el servidor del modelo. Sin `--lean`, el mismo comando abre dos conexiones a internet.
 
@@ -87,12 +90,12 @@ Requiere Go; el propio `go` descarga el toolchain 1.26.11 que pide `go.mod`. No 
 
 ```bash
 # Linux o macOS
-go build -ldflags "-X github.com/Twigpine/zero/internal/cli.version=0.14.0-lean.5" -o zero ./cmd/zero
+go build -ldflags "-X github.com/Twigpine/zero/internal/cli.version=0.14.0-lean.6" -o zero ./cmd/zero
 ```
 
 ```powershell
 # Windows (PowerShell)
-go build -ldflags "-X github.com/Twigpine/zero/internal/cli.version=0.14.0-lean.5" -o zero.exe ./cmd/zero
+go build -ldflags "-X github.com/Twigpine/zero/internal/cli.version=0.14.0-lean.6" -o zero.exe ./cmd/zero
 go build -o zero-windows-command-runner.exe ./cmd/zero-windows-command-runner
 go build -o zero-windows-sandbox-setup.exe ./cmd/zero-windows-sandbox-setup
 ```
@@ -110,7 +113,27 @@ zero exec --lean --auto high -C <carpeta> "<tarea>"
 - `--enabled-tools a,b,c` sustituye la lista de 6 herramientas.
 - `XDG_CONFIG_HOME` y `XDG_DATA_HOME` permiten usar un perfil aislado sin tocar la configuración global.
 
-`--lean` solo existe en `zero exec`.
+### 4.1 Interfaz interactiva
+
+```bash
+zero --lean
+```
+
+Abre la interfaz de pantalla completa en modo lean. Pensada para quien no es experto:
+
+- **Barra de estado en palabras.** Abajo a la derecha: `context 3K of 262.1K (1%) │ session 8.9K tokens`. *context* es lo que lleva el siguiente mensaje (crece con la conversación); *session* es todo lo enviado y recibido hasta ahora. El color pasa a ámbar al 75 % y a rojo al 90 %.
+- **`/tokens`.** Muestra las cifras exactas (peticiones, enviados, recibidos, total), cuán lleno está el contexto y qué hacer: `/compact` resume la conversación y libera espacio, `/new` empieza una nueva. Existe también sin `--lean`.
+- **Ventana de contexto real.** Para un modelo que el catálogo no conoce, se le pregunta una vez al propio servidor (2 s como máximo). Sin eso la barra no podía mostrar porcentaje.
+- **Pregunta antes de actuar.** Arranca en modo `ask`: antes de escribir un archivo o ejecutar un comando muestra un diálogo. Enter aprueba, `d` rechaza, Shift+Tab cambia a aprobación automática.
+- **8 herramientas en vez de 6.** A las del modo lean se suman `request_permissions` y `ask_user`, las dos que llegan a la persona. El primer mensaje pesa unos 2 900 tokens, frente a unos 10 000 de la interfaz sin `--lean`.
+
+Probado manejando la interfaz desde una pseudo-terminal: arranque, mensaje, `/tokens`, y una tarea que crea y ejecuta un archivo aprobando los dos diálogos.
+
+### 4.2 Sandbox apagado e interfaz
+
+En el original, con `"sandbox": {"enabled": false}` la interfaz en modo `ask` denegaba toda herramienta de escritura o shell sin preguntar: el sandbox apagado responde "permitido" sin autorizar nada, la interfaz entendía que no hacía falta preguntar, y el registro de herramientas rechazaba la llamada por falta de permiso. Ni siquiera conceder permisos con `request_permissions` lo destrababa. La única salida era `--skip-permissions-unsafe`.
+
+Esta rama lo corrige: con el sandbox apagado decide el permiso propio de la herramienta, así que la interfaz pregunta. No relaja nada: lo que antes se denegaba siempre ahora requiere la aprobación explícita de la persona. `zero exec --auto low` sigue denegando, porque ahí no hay a quién preguntar (comprobado).
 
 ## 5. Qué se midió
 
@@ -131,7 +154,7 @@ Suite de 6 tareas agénticas (Excel, dashboard y serie de tiempo, en Python y en
 
 Comprobado en vivo con `--lean`: con `--auto low` se deniegan las llamadas de shell; `write_file` rechaza sobrescribir un archivo existente sin `overwrite`; `python3` sin argumentos sigue bloqueado; con la configuración de fábrica el sandbox sigue en modo `enforce`.
 
-Pruebas: pasan las suites de `agent`, `sandbox`, `tools`, `config`, `providermodelcatalog` y `providermodeldiscovery`, con cinco archivos de prueba nuevos. Tres pruebas fallan igual en el `v0.14.0` sin modificar y no son regresiones de esta rama:
+Pruebas: pasan las suites de `agent`, `sandbox`, `tools`, `config`, `providermodelcatalog` y `providermodeldiscovery`, con ocho archivos de prueba nuevos. Tres pruebas fallan igual en el `v0.14.0` sin modificar y no son regresiones de esta rama:
 
 - `internal/cli`: `TestRunDoctorFormatsRedactedProviderDiagnostics` y `TestRunDoctorConnectivityProbesProvider`.
 - `internal/tui`: `TestRelativeAgeFormatsLastActivity` (depende de la fecha del día).
@@ -147,7 +170,7 @@ Nada de esto está hecho. Está ordenado por valor para un despliegue interno si
    - `internal/zerocommands`: `TestNewBackendDoctorReportPassesShippedDefaults`.
 
    Varias solo necesitan invertir la expectativa; las que prueban el arranque diferido necesitan un servidor de fábrica activado de prueba. Hay que decidir además qué pasa con quien ya tenía Exa en uso sin haberlo configurado.
-2. **Interfaz interactiva.** `--lean` no existe fuera de `zero exec`, y no se revisó qué conexiones abre la interfaz al arrancar.
+2. **Textos de la interfaz en inglés.** La barra y `/tokens` usan palabras sencillas (*context*, *session*), pero la interfaz no tiene traducción; para usuarios no expertos de habla hispana convendría una. También queda la opción "no volver a preguntar" por archivo, que obliga a aprobar cada archivo nuevo; y compactar los esquemas de `request_permissions` y `ask_user`, que suman unos 1 000 tokens.
 3. **Windows sin probar en ejecución.** Compila para `windows/amd64` y `windows/arm64`, pero no se ha corrido. El sandbox de Windows es un mecanismo distinto (permisos de archivos y los dos auxiliares) y hay que probarlo antes de repartirlo.
 4. **Sandbox activo sin medir.** Las mediciones se hicieron con el sandbox desactivado porque en la máquina de pruebas `bwrap` no puede crear espacios de nombres (restricción de AppArmor en Ubuntu). Falta medir lean con el sandbox funcionando.
 5. **Por qué Zero necesita más turnos que PI.** 8,1 contra 6,8 por tarea. Candidatos sin confirmar: el formato de salida de `exec_command`, el texto de las herramientas de archivos, y que el modelo reescribe scripts que ya funcionaban (una tarea agotó así los 25 turnos con el entregable ya correcto).

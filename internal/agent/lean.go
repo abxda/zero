@@ -30,6 +30,21 @@ var LeanDefaultTools = []string{
 	tools.ExecCommandToolName, tools.WriteStdinToolName, "view_image",
 }
 
+// LeanInteractiveTools is the lean tool set for a session with a person at the
+// keyboard: the default set plus the two tools that reach that person. Without
+// request_permissions a prompt-gated tool that is denied is a dead end, since the
+// model has no way to ask for access; ask_user lets it ask a question instead of
+// guessing.
+var LeanInteractiveTools = append(append([]string{}, LeanDefaultTools...),
+	tools.RequestPermissionsToolName, "ask_user")
+
+// leanInteractiveNote tells the model how to get access in an interactive lean
+// session. It is added only when request_permissions is visible.
+const leanInteractiveNote = "## Permissions\n\n" +
+	"The user approves file writes and commands. When a tool answers that permission is required, " +
+	"call `request_permissions` once with the access the task needs and a one-line reason, then retry. " +
+	"Do not ask in prose and do not hand the work back to the user."
+
 // leanSandboxNote replaces the long "Sandbox Permission Requests" section. It is
 // added only while the sandbox is enforcing, because the parameters it describes
 // have no effect otherwise.

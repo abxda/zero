@@ -317,10 +317,10 @@ func runWithDeps(args []string, stdout io.Writer, stderr io.Writer, deps appDeps
 	if err != nil {
 		return writeAppError(stderr, err.Error(), 1)
 	}
-	addDirs, theme, allowEscalation := root.addDirs, root.theme, root.allowEscalation
+	addDirs, theme, allowEscalation, lean := root.addDirs, root.theme, root.allowEscalation, root.lean
 
 	if len(args) == 0 {
-		return runInteractiveTUI(stderr, deps, agent.PermissionModeAsk, addDirs, theme, allowEscalation)
+		return runInteractiveTUI(stderr, deps, agent.PermissionModeAsk, addDirs, theme, allowEscalation, lean)
 	}
 
 	// --add-dir grants an extra write root and --allow-escalation opts a run
@@ -340,6 +340,9 @@ func runWithDeps(args []string, stdout io.Writer, stderr io.Writer, deps appDeps
 	}
 	if allowEscalation && !forwardsRootFlags {
 		return writeAppError(stderr, "--allow-escalation is only supported for the interactive TUI and exec", 1)
+	}
+	if lean && !forwardsRootFlags {
+		return writeAppError(stderr, "--lean is only supported for the interactive TUI and exec", 1)
 	}
 
 	switch args[0] {
@@ -367,6 +370,7 @@ func runWithDeps(args []string, stdout io.Writer, stderr io.Writer, deps appDeps
 			skipTheme = more.theme
 		}
 		skipAllowEscalation := more.allowEscalation
+		skipLean := lean || more.lean
 		// A misplaced --add-dir anywhere in the remainder is the more specific error,
 		// so check for it across all of rest before rejecting stray args.
 		for _, arg := range rest {
@@ -383,7 +387,7 @@ func runWithDeps(args []string, stdout io.Writer, stderr io.Writer, deps appDeps
 				return writeAppError(stderr, "--skip-permissions-unsafe launches the interactive TUI and takes no prompt or subcommand; for a one-shot unsafe run use `zero exec --skip-permissions-unsafe -p \"...\"`", 1)
 			}
 		}
-		return runInteractiveTUI(stderr, deps, agent.PermissionModeUnsafe, append(append([]string{}, addDirs...), moreDirs...), skipTheme, allowEscalation || skipAllowEscalation)
+		return runInteractiveTUI(stderr, deps, agent.PermissionModeUnsafe, append(append([]string{}, addDirs...), moreDirs...), skipTheme, allowEscalation || skipAllowEscalation, skipLean)
 	case "-h", "--help", "help":
 		if err := writeHelp(stdout); err != nil {
 			return 1
@@ -420,12 +424,12 @@ func runWithDeps(args []string, stdout io.Writer, stderr io.Writer, deps appDeps
 		// Use the inline --prompt=<value> form so a prompt whose first character is a
 		// dash (e.g. `zero -p "-foo"`) is taken verbatim instead of being mistaken for
 		// a flag and rejected with "--prompt requires a value" (matches the cron path).
-		execArgs := append(rootFlagArgs(addDirs, allowEscalation), "--prompt="+args[1])
+		execArgs := append(rootFlagArgs(addDirs, allowEscalation, lean), "--prompt="+args[1])
 		execArgs = append(execArgs, args[2:]...)
 		return runExec(execArgs, stdout, stderr, deps)
 	case "exec":
 		// Forward the root flags exec consumes so its own parser collects them.
-		return runExec(append(rootFlagArgs(addDirs, allowEscalation), args[1:]...), stdout, stderr, deps)
+		return runExec(append(rootFlagArgs(addDirs, allowEscalation, lean), args[1:]...), stdout, stderr, deps)
 	case "completions":
 		return runCompletions(args[1:], stdout, stderr)
 	case "daemon":
@@ -687,15 +691,20 @@ func fillAppDeps(deps appDeps) appDeps {
 	return deps
 }
 
-func runInteractiveTUI(stderr io.Writer, deps appDeps, permissionMode agent.PermissionMode, addDirs []string, theme string, allowEscalation bool) int {
-	return runInteractiveTUIWithSetup(stderr, deps, permissionMode, addDirs, theme, false, allowEscalation)
+func runInteractiveTUI(stderr io.Writer, deps appDeps, permissionMode agent.PermissionMode, addDirs []string, theme string, allowEscalation bool, lean bool) int {
+	return runInteractiveTUIWithSetup(stderr, deps, permissionMode, addDirs, theme, false, allowEscalation, lean)
 }
 
-func runInteractiveTUIWithSetup(stderr io.Writer, deps appDeps, permissionMode agent.PermissionMode, addDirs []string, theme string, forceSetup bool, allowEscalation bool) int {
+func runInteractiveTUIWithSetup(stderr io.Writer, deps appDeps, permissionMode agent.PermissionMode, addDirs []string, theme string, forceSetup bool, allowEscalation bool, lean bool) int {
+	// Lean is asked for with --lean or ZERO_LEAN, the same as in exec.
+	lean = lean || execLeanRequested(execOptions{})
 	// Refresh the models.dev pricing/limits cache in the background when stale;
 	// the overlay is read at registry construction from the cache file, so this
-	// benefits the next run and never blocks or fails this one.
-	modelregistry.StartModelsDevRefresh()
+	// benefits the next run and never blocks or fails this one. A lean session
+	// skips it, like a lean exec run: it opens no outside connection on its own.
+	if !lean {
+		modelregistry.StartModelsDevRefresh()
+	}
 
 	workspaceRoot, err := deps.getwd()
 	if err != nil {
@@ -836,6 +845,12 @@ func runInteractiveTUIWithSetup(stderr io.Writer, deps appDeps, permissionMode a
 	if err != nil {
 		return writeAppError(stderr, err.Error(), 1)
 	}
+	if lean {
+		// A lean session exposes only the lean tool set, so a built-in default MCP
+		// server the user never configured (Exa) would be connected for nothing.
+		// Servers the user wrote into their config are kept.
+		mcpConfig = withoutUnconfiguredDefaultMCPServers(mcpConfig, nil)
+	}
 	mcpPermissionStore, err := deps.newMCPStore()
 	if err != nil {
 		return writeAppError(stderr, "failed to initialize MCP permissions: "+err.Error(), 1)
@@ -969,6 +984,20 @@ func runInteractiveTUIWithSetup(stderr io.Writer, deps appDeps, permissionMode a
 	// From the engine the session's commands run through, so the notice
 	// describes the sandbox they actually get.
 	startupNotices := []string{sandboxEngine.DegradedNotice()}
+	var leanTools []string
+	contextWindowHint := 0
+	if lean {
+		leanTools = append([]string{}, agent.LeanInteractiveTools...)
+		// The context gauge needs the model's window. For a model the catalog does
+		// not know (a local or internal server), ask that server once, briefly; an
+		// unreachable server just leaves the gauge without a denominator.
+		catalog, _ := modelregistry.DefaultRegistry()
+		if modelContextWindow(catalog, resolved.Provider.Model) == 0 {
+			hintCtx, cancelHint := context.WithTimeout(context.Background(), 2*time.Second)
+			contextWindowHint = discoveredModelContextWindow(hintCtx, resolved.Provider)
+			cancelHint()
+		}
+	}
 	modelRPM := zeroruntime.NewModelRPMLimiter(resolved.ModelRPM)
 	return deps.runTUI(context.Background(), tui.Options{
 		ModelRPM:             modelRPM,
@@ -1034,7 +1063,11 @@ func runInteractiveTUIWithSetup(stderr io.Writer, deps appDeps, permissionMode a
 			}
 		},
 		SandboxSetupCommand: tuiSandboxSetupCommand(sandboxBackend, deps),
+		Lean:                lean,
+		ContextWindowHint:   contextWindowHint,
 		AgentOptions: agent.Options{
+			Lean:           lean,
+			EnabledTools:   leanTools,
 			MaxTurns:       resolved.MaxTurns,
 			Registry:       registry,
 			PermissionMode: permissionMode,
@@ -1416,6 +1449,8 @@ Flags:
   -p, --prompt                   Run a one-shot prompt
       --add-dir <path>           Allow writes in an extra directory (repeatable)
       --allow-escalation         Let the agent escalate to a stronger model mid-run via escalate_model
+      --lean                     Start in lean mode: compact prompt and 6 tools, no outside
+                                 connections, and token counters in words (see /tokens)
       --skip-permissions-unsafe  Launch the interactive shell in unsafe mode (enables the ! shell escape)
 `)
 	return err
@@ -1435,10 +1470,13 @@ func addDirFlagArgs(addDirs []string) []string {
 // rootFlagArgs re-synthesises the root flags exec consumes, in the spelling
 // its own parser accepts, so a flag written before the subcommand reaches
 // the run exactly as one written after it would.
-func rootFlagArgs(addDirs []string, allowEscalation bool) []string {
+func rootFlagArgs(addDirs []string, allowEscalation bool, lean bool) []string {
 	flags := addDirFlagArgs(addDirs)
 	if allowEscalation {
 		flags = append(flags, "--allow-escalation")
+	}
+	if lean {
+		flags = append(flags, "--lean")
 	}
 	return flags
 }
@@ -1489,6 +1527,7 @@ type rootFlags struct {
 	addDirs         []string
 	theme           string
 	allowEscalation bool
+	lean            bool
 }
 
 // splitLeadingRootFlags strips --add-dir, --theme and --allow-escalation from
@@ -1524,11 +1563,36 @@ func splitLeadingRootFlags(args []string) (rootFlags, []string, error) {
 			return rootFlags{}, nil, err
 		}
 		flags.allowEscalation = flags.allowEscalation || allowEscalation
+		lean, rest, err := splitLeadingLeanFlag(rest)
+		if err != nil {
+			return rootFlags{}, nil, err
+		}
+		flags.lean = flags.lean || lean
 		args = rest
 		if len(args) == before {
 			return flags, args, nil
 		}
 	}
+}
+
+// splitLeadingLeanFlag strips a leading --lean from the root argument list,
+// starting the interactive session (or the exec run it is forwarded to) in lean
+// mode. Bare flag only, like --allow-escalation: an =value form is rejected so
+// --lean=false is a loud error instead of silently turning lean on.
+func splitLeadingLeanFlag(args []string) (bool, []string, error) {
+	lean := false
+	for len(args) > 0 {
+		switch {
+		case args[0] == "--lean":
+			lean = true
+			args = args[1:]
+		case strings.HasPrefix(args[0], "--lean="):
+			return false, nil, errors.New("--lean takes no value; pass it bare to start in lean mode, or omit it")
+		default:
+			return lean, args, nil
+		}
+	}
+	return lean, args, nil
 }
 
 // splitLeadingAllowEscalationFlag strips a leading --allow-escalation from the

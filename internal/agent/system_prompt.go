@@ -141,7 +141,11 @@ func buildSystemPromptParts(options Options) systemPromptParts {
 			sections = append(sections, delegation)
 		}
 	}
-	skillsBlock := skillsContext(options)
+	skillsBlock := ""
+	// The skills list is only useful to a run that can load one.
+	if !options.Lean || leanToolVisible(options, "skill") {
+		skillsBlock = skillsContext(options)
+	}
 	if skillsBlock != "" {
 		sections = append(sections, skillsBlock)
 	}
@@ -153,6 +157,9 @@ func buildSystemPromptParts(options Options) systemPromptParts {
 		policy = strings.TrimSpace(leanConfirmationPolicy)
 		if options.Sandbox != nil && options.Sandbox.Enforcing() {
 			policy += "\n\n" + leanSandboxNote
+		}
+		if leanToolVisible(options, tools.RequestPermissionsToolName) {
+			policy += "\n\n" + leanInteractiveNote
 		}
 	}
 	if policy != "" {

@@ -22,6 +22,7 @@ const (
 	commandProvider
 	commandModel
 	commandContext
+	commandTokens
 	commandConfig
 	commandDebug
 	commandDoctor
@@ -176,6 +177,13 @@ var commandDefinitions = []commandDefinition{
 		group:       commandGroupSession,
 		description: "Show current workspace and runtime context.",
 		kind:        commandContext,
+	},
+	{
+		name:        "/tokens",
+		usage:       "/tokens",
+		group:       commandGroupSession,
+		description: "Show how many tokens this session has used and how full the context is.",
+		kind:        commandTokens,
 	},
 	{
 		name:        "/image",

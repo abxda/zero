@@ -80,6 +80,7 @@ func (m model) startNewSession() model {
 	m.lastUsageSeen = false
 	m.unpricedRequests = 0
 	m.unpricedTokens = 0
+	m.sessionRequests, m.sessionInputTokens, m.sessionOutputTokens, m.sessionTotalTokens = 0, 0, 0, 0
 	m.compactRequests = 0
 	m.compactFrame = 0
 	m.lastCompactResult = nil

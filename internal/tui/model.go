@@ -238,8 +238,18 @@ type model struct {
 	lastCompactError     string
 	unpricedRequests     int
 	unpricedTokens       int
-	lastUsage            usage.Normalized
-	lastUsageSeen        bool
+	// Session token counters for every request, priced or not: what /tokens and
+	// the lean status line report. Reset together with the usage tracker.
+	sessionRequests     int
+	sessionInputTokens  int
+	sessionOutputTokens int
+	sessionTotalTokens  int
+	// lean and the launch model's context-window hint, from Options.
+	lean                   bool
+	contextWindowHint      int
+	contextWindowHintModel string
+	lastUsage              usage.Normalized
+	lastUsageSeen          bool
 	// turnLatencySum / turnLatencyCount accumulate completed-run wall time so
 	// /context can show a rolling average turn latency (the "is it slow?" signal).
 	// Reset by /new.
@@ -1070,6 +1080,9 @@ func newModel(ctx context.Context, options Options) model {
 		mcpCommand:                  options.MCPCommand,
 		sandboxSetupCommand:         options.SandboxSetupCommand,
 		agentOptions:                options.AgentOptions,
+		lean:                        options.Lean,
+		contextWindowHint:           options.ContextWindowHint,
+		contextWindowHintModel:      strings.TrimSpace(options.ModelName),
 		allowEscalation:             options.AllowEscalation,
 		modelRPM:                    options.ModelRPM,
 		sessionCompactor:            options.SessionCompactor,
@@ -5156,6 +5169,9 @@ func (m model) dispatchCommand(command parsedCommand) (tea.Model, tea.Cmd) {
 		return m.toggleVoiceMode()
 	case commandContext:
 		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: m.contextText()})
+		return m, nil
+	case commandTokens:
+		m.transcript = reduceTranscript(m.transcript, transcriptAction{kind: actionAppendSystem, text: m.tokensText()})
 		return m, nil
 	case commandConfig:
 		if arg := strings.ToLower(strings.TrimSpace(command.text)); arg != "" {
