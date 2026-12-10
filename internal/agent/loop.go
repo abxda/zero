@@ -1425,8 +1425,12 @@ func executeToolCall(ctx context.Context, registry *tools.Registry, call ToolCal
 		preflightDecision = &decision
 	}
 
-	if toolFound && options.OnPermissionRequest != nil && shouldRequestPermission(tool, args, permissionGranted, preflightDecision) {
-		requestEvent, ok := buildPermissionEvent(call, tool, args, permissionGranted, permissionMode, options, preflightDecision)
+	// With the sandbox off, the prompt and its event are decided by the tool's own
+	// permission (see permissionPromptDecision); the event must say "prompt" too,
+	// or a UI that only renders prompts drops it and fails closed.
+	promptDecision := permissionPromptDecision(options, preflightDecision)
+	if toolFound && options.OnPermissionRequest != nil && shouldRequestPermission(tool, args, permissionGranted, promptDecision) {
+		requestEvent, ok := buildPermissionEvent(call, tool, args, permissionGranted, permissionMode, options, promptDecision)
 		if !ok {
 			requestEvent = fallbackPermissionEvent(call, tool, args, permissionMode, options)
 		}
@@ -2439,6 +2443,23 @@ func effectivePermission(tool tools.Tool, args map[string]any) tools.Permission 
 		return p.PermissionForArgs(args)
 	}
 	return tool.Safety().Permission
+}
+
+// permissionPromptDecision returns the sandbox decision shouldRequestPermission
+// should reason about, or nil when the sandbox is switched off.
+//
+// A disabled sandbox allows every request without authorizing any of them, so
+// its decision is never ActionPrompt. Fed to shouldRequestPermission as is, that
+// answer means "no prompt needed", and the registry then refuses the tool for
+// lack of a recorded permission: with the sandbox off, a prompt-gated tool in an
+// interactive session was denied every time and the user was never asked. With
+// no sandbox to consult, the tool's own permission decides, as it does when no
+// engine is configured at all.
+func permissionPromptDecision(options Options, decision *sandbox.Decision) *sandbox.Decision {
+	if options.Sandbox != nil && !options.Sandbox.Enforcing() {
+		return nil
+	}
+	return decision
 }
 
 func shouldRequestPermission(tool tools.Tool, args map[string]any, permissionGranted bool, decision *sandbox.Decision) bool {
