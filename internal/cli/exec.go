@@ -97,15 +97,21 @@ type execOptions struct {
 	// permission mode for the run already being made — ToolAdvertised gates
 	// write/shell tools generically for any mode, so no other exec plumbing
 	// needs to know about it.
-	plan                  bool
-	maxTurns              int
-	cwd                   string
-	inputFormat           execInputFormat
-	outputFormat          execOutputFormat
-	autonomy              string
-	enabledTools          []string
-	disabledTools         []string
-	listTools             bool
+	plan          bool
+	maxTurns      int
+	cwd           string
+	inputFormat   execInputFormat
+	outputFormat  execOutputFormat
+	autonomy      string
+	enabledTools  []string
+	disabledTools []string
+	listTools     bool
+	// lean selects the compact prompt, policy and shell-tool schemas, and — when
+	// no tool filter was given — the small default tool set (agent.LeanDefaultTools).
+	// Set by --lean or ZERO_LEAN=1. Prompt-only: enforcement is unchanged.
+	lean bool
+	// leanBuiltinsOnly is set when lean mode applied its own default tool set.
+	leanBuiltinsOnly      bool
 	resume                string
 	resumeLatest          bool
 	fork                  string
@@ -192,6 +198,7 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 	if err := applyExecMode(&options); err != nil {
 		return writeExecFormatUsageError(stdout, stderr, options.outputFormat, err.Error())
 	}
+	applyExecLean(&options)
 	// A profile tunes loop posture the way a mode tunes model selection, and
 	// runs after it so the mode's fills count as "set" and win. MaxTurns is
 	// deferred to config resolution below, where the displaced resolved budget
@@ -359,7 +366,12 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 		}
 	}
 	executionRunner.SetPreparer(sandboxEngine)
-	if permissionMode != agent.PermissionModePlan {
+	// Lean mode with its default tool set exposes built-in tools only, so no MCP
+	// tool could ever be shown to the model: do not start or connect to the MCP
+	// servers (the built-in Exa one is a remote HTTP server, so this also keeps
+	// the run from opening an outside connection it has no use for). An explicit
+	// --enabled-tools list keeps the normal behaviour, since it may name MCP tools.
+	if permissionMode != agent.PermissionModePlan && !options.leanBuiltinsOnly {
 		mcpRuntime, mcpSkip, err = registerMCPToolsForWorkspace(context.Background(), workspaceRoot, registry, deps, execMCPAutonomy(options), trustRoot, executionRunner)
 		if err != nil {
 			return writeExecProviderError(stdout, stderr, options.outputFormat, "mcp_error", err.Error())
@@ -703,6 +715,7 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 		Hooks:                   hookDispatcher,
 		EnabledTools:            options.enabledTools,
 		DisabledTools:           options.disabledTools,
+		Lean:                    options.lean,
 		OnText:                  writer.text,
 		OnReasoning:             writer.reasoning,
 		OnToolCall: func(call agent.ToolCall) {
@@ -1179,6 +1192,27 @@ func writeExecProviderError(stdout io.Writer, stderr io.Writer, format execOutpu
 // through the registry (canonical ids/deprecation fallbacks) AND surfaces any
 // deprecation notice on stderr, exactly like an explicit --model. An unknown mode
 // is a usage error listing the valid presets.
+// applyExecLean resolves lean mode: --lean or a truthy ZERO_LEAN turns it on,
+// and a lean run with no tool filter of its own (explicit or from --mode) gets
+// the small default tool set. --use-spec keeps the full set because its draft
+// session needs submit_spec. Runs after applyExecMode so explicit flag > mode >
+// lean default.
+func applyExecLean(options *execOptions) {
+	if !options.lean {
+		switch strings.ToLower(strings.TrimSpace(os.Getenv("ZERO_LEAN"))) {
+		case "1", "true", "on", "yes":
+			options.lean = true
+		}
+	}
+	if !options.lean || options.useSpec {
+		return
+	}
+	if len(options.enabledTools) == 0 {
+		options.enabledTools = append([]string{}, agent.LeanDefaultTools...)
+		options.leanBuiltinsOnly = true
+	}
+}
+
 func applyExecMode(options *execOptions) error {
 	name := strings.TrimSpace(options.mode)
 	if name == "" {

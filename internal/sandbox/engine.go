@@ -209,6 +209,16 @@ func (engine *Engine) effectiveNetworkMode(policy Policy) NetworkMode {
 	return NormalizeNetworkMode(policy.Network)
 }
 
+// Enforcing reports whether the sandbox policy is active for this engine, i.e.
+// not disabled by configuration. It says nothing about whether the platform
+// backend can actually wrap commands; see DegradedNotice for that.
+func (engine *Engine) Enforcing() bool {
+	if engine == nil {
+		return false
+	}
+	return engine.effectivePolicy(engine.policy).Mode != ModeDisabled
+}
+
 // UnsandboxedExecutionAllowed reports whether an escalated shell attempt may
 // bypass the native sandbox without dropping active denied-read restrictions.
 func (engine *Engine) UnsandboxedExecutionAllowed() bool {

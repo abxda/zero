@@ -45,6 +45,8 @@ func parseExecArgs(args []string) (execOptions, bool, error) {
 			options.noNotify = true
 		case arg == "--no-completion-gate":
 			options.noCompletionGate = true
+		case arg == "--lean":
+			options.lean = true
 		case arg == "--trace":
 			value, next, err := nextFlagValue(args, index, arg)
 			if err != nil {

@@ -88,6 +88,9 @@ type systemPromptParts struct {
 
 func buildSystemPromptParts(options Options) systemPromptParts {
 	core := strings.TrimSpace(options.SystemPrompt)
+	if core == "" && options.Lean {
+		core = strings.TrimSpace(leanCoreSystemPrompt)
+	}
 	if core == "" {
 		core = strings.TrimSpace(coreSystemPrompt)
 	}
@@ -101,14 +104,21 @@ func buildSystemPromptParts(options Options) systemPromptParts {
 	if addendum := modelPromptAddendum(options.Model); addendum != "" {
 		sections = append(sections, addendum)
 	}
-	if session := sessionRuntimeContext(options); session != "" {
+	if options.Lean {
+		if session := leanSessionContext(options); session != "" {
+			sections = append(sections, session)
+		}
+	} else if session := sessionRuntimeContext(options); session != "" {
 		sections = append(sections, session)
 	}
 	if prefixes := approvedCommandPrefixContext(options); prefixes != "" {
 		sections = append(sections, prefixes)
 	}
-	if seed := workspaceSeedContext(options.Cwd); seed != "" {
-		sections = append(sections, seed)
+	if !options.Lean {
+		// The seed repeats the cwd and branch already in <environment>.
+		if seed := workspaceSeedContext(options.Cwd); seed != "" {
+			sections = append(sections, seed)
+		}
 	}
 	// User guidelines are injected before workspace/project guidelines so the
 	// project's AGENTS.md/ZERO.md is the later, more specific instruction
@@ -117,15 +127,19 @@ func buildSystemPromptParts(options Options) systemPromptParts {
 	if user := userGuidelines(); user != "" {
 		sections = append(sections, user)
 	}
-	project := workspaceContext(options.Cwd)
+	project := workspaceContextFor(options.Cwd, options.Lean)
 	if project != "" {
 		sections = append(sections, project)
 	}
 	if modeCtx := permissionModeContext(options); modeCtx != "" {
 		sections = append(sections, modeCtx)
 	}
-	if delegation := specialistDelegationContext(options); delegation != "" {
-		sections = append(sections, delegation)
+	// A lean run that filtered out the Task tool cannot delegate, so listing the
+	// specialists would only spend context.
+	if !options.Lean || leanToolVisible(options, "Task") {
+		if delegation := specialistDelegationContext(options); delegation != "" {
+			sections = append(sections, delegation)
+		}
 	}
 	skillsBlock := skillsContext(options)
 	if skillsBlock != "" {
@@ -135,6 +149,12 @@ func buildSystemPromptParts(options Options) systemPromptParts {
 		sections = append(sections, style)
 	}
 	policy := strings.TrimSpace(confirmationPolicy)
+	if options.Lean {
+		policy = strings.TrimSpace(leanConfirmationPolicy)
+		if options.Sandbox != nil && options.Sandbox.Enforcing() {
+			policy += "\n\n" + leanSandboxNote
+		}
+	}
 	if policy != "" {
 		sections = append(sections, policy)
 	}
@@ -307,6 +327,13 @@ func sessionRuntimeContext(options Options) string {
 // work in the actual repo. Returns "" when cwd is unset (keeps headless/test
 // runs deterministic).
 func workspaceContext(cwd string) string {
+	return workspaceContextFor(cwd, false)
+}
+
+// workspaceContextFor is workspaceContext with the lean variant: a lean prompt
+// keeps the repo map only when the scan found files, since an empty map is a
+// block of "none" lines.
+func workspaceContextFor(cwd string, lean bool) string {
 	cwd = strings.TrimSpace(cwd)
 	if cwd == "" {
 		return ""
@@ -322,7 +349,7 @@ func workspaceContext(cwd string) string {
 	b.WriteString("</environment>")
 
 	b.WriteString(projectGuidelines(cwd, FindProjectGitRoot(cwd)))
-	if repoMap := repoMapContext(cwd); repoMap != "" {
+	if repoMap := repoMapContext(cwd); repoMap != "" && !(lean && strings.Contains(repoMap, "Counts: files=0 ")) {
 		b.WriteString("\n\n## Repo map\n\n" + repoMap)
 	}
 	return b.String()

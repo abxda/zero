@@ -1687,6 +1687,9 @@ Flags:
       --no-notify                   Disable notifications for this run
       --no-completion-gate          Accept a no-tool-call reply as final without the INCOMPLETE
                                     downgrade (for conversational callers with an operator present)
+      --lean                        Compact system prompt, policy and tool schemas, and a small
+                                    default tool set (override with --enabled-tools). Permissions,
+                                    sandbox and tool safeguards are unchanged. Also ZERO_LEAN=1
 `)
 	return err
 }

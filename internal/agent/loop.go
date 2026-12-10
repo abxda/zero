@@ -3387,7 +3387,7 @@ func partitionToolsCached(registry *tools.Registry, permissionMode PermissionMod
 			if tool.Name() == tools.ToolSearchToolName {
 				continue
 			}
-			definitions = append(definitions, cachedRuntimeToolDefinition(defCache, tool))
+			definitions = append(definitions, toolDefinitionFor(defCache, tool, options))
 		}
 		sort.Slice(definitions, func(left int, right int) bool {
 			return definitions[left].Name < definitions[right].Name
@@ -3419,11 +3419,11 @@ func partitionToolsCached(registry *tools.Registry, permissionMode PermissionMod
 		if tools.IsDeferred(tool) {
 			deferredCatalog = append(deferredCatalog, tool)
 			if loaded[name] {
-				loadedTail = append(loadedTail, cachedRuntimeToolDefinition(defCache, tool))
+				loadedTail = append(loadedTail, toolDefinitionFor(defCache, tool, options))
 			}
 			continue
 		}
-		eager = append(eager, cachedRuntimeToolDefinition(defCache, tool))
+		eager = append(eager, toolDefinitionFor(defCache, tool, options))
 	}
 	sort.Slice(eager, func(left int, right int) bool {
 		return eager[left].Name < eager[right].Name

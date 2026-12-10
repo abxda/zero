@@ -296,6 +296,11 @@ type SkillInfo struct {
 
 type Options struct {
 	MaxTurns int
+	// Lean selects the compact system prompt, confirmation policy and shell-tool
+	// schemas (see lean.go). It only shortens what the model is told; permission,
+	// sandbox and tool-level safeguards are enforced in code and are unaffected.
+	// False (the default) reproduces the standard prompt byte-for-byte.
+	Lean bool
 	// DeferThreshold activates deferred MCP-tool loading: when the number of
 	// deferred-eligible visible tools is >= this value (and it is > 0), their
 	// full schemas are withheld and advertised as compact lines via tool_search.
