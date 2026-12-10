@@ -372,7 +372,20 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 	// the run from opening an outside connection it has no use for). An explicit
 	// --enabled-tools list keeps the normal behaviour, since it may name MCP tools.
 	if permissionMode != agent.PermissionModePlan && !options.leanBuiltinsOnly {
-		mcpRuntime, mcpSkip, err = registerMCPToolsForWorkspace(context.Background(), workspaceRoot, registry, deps, execMCPAutonomy(options), trustRoot, executionRunner)
+		mcpDeps := deps
+		if options.lean {
+			// Lean with an explicit --enabled-tools list still starts the MCP
+			// servers the user set up, but never a built-in default they did not
+			// configure: in lean mode Exa is off until `zero mcp enable exa`.
+			mcpDeps.resolveMCPConfig = func(root string, excludeProject bool) (config.MCPConfig, error) {
+				cfg, err := deps.resolveMCPConfig(root, excludeProject)
+				if err != nil {
+					return cfg, err
+				}
+				return withoutUnconfiguredDefaultMCPServers(cfg), nil
+			}
+		}
+		mcpRuntime, mcpSkip, err = registerMCPToolsForWorkspace(context.Background(), workspaceRoot, registry, mcpDeps, execMCPAutonomy(options), trustRoot, executionRunner)
 		if err != nil {
 			return writeExecProviderError(stdout, stderr, options.outputFormat, "mcp_error", err.Error())
 		}
@@ -1211,6 +1224,21 @@ func applyExecLean(options *execOptions) {
 		options.enabledTools = append([]string{}, agent.LeanDefaultTools...)
 		options.leanBuiltinsOnly = true
 	}
+}
+
+// withoutUnconfiguredDefaultMCPServers returns cfg without the built-in default
+// MCP servers the user never wrote an entry for (see config.IsUnconfiguredDefault).
+// Servers the user configured, enabled or overrode are kept. cfg is not modified.
+func withoutUnconfiguredDefaultMCPServers(cfg config.MCPConfig) config.MCPConfig {
+	kept := make(map[string]config.MCPServerConfig, len(cfg.Servers))
+	for name, server := range cfg.Servers {
+		if config.IsUnconfiguredDefault(name, server) {
+			continue
+		}
+		kept[name] = server
+	}
+	cfg.Servers = kept
+	return cfg
 }
 
 func applyExecMode(options *execOptions) error {
