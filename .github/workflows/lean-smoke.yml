@@ -1,0 +1,66 @@
+name: lean-smoke
+
+# Downloads a published lean release and runs it end to end, on Linux and on
+# Windows, against a scripted local model (scripts/lean-smoke). No real model,
+# no secrets and no network beyond the release download are involved.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to test
+        required: false
+        default: 0.14.0-lean.6
+        type: string
+  push:
+    branches:
+      - lean
+    paths:
+      - .github/workflows/lean-smoke.yml
+      - scripts/lean-smoke/**
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-x64
+            os: ubuntu-latest
+            asset: linux-x64.tar.gz
+            binary: zero
+          - name: windows-x64
+            os: windows-latest
+            asset: windows-x64.zip
+            binary: zero.exe
+    env:
+      TAG: ${{ inputs.tag || '0.14.0-lean.6' }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download the release and verify its checksum
+        run: |
+          base="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}"
+          mkdir -p "$RUNNER_TEMP/rel" && cd "$RUNNER_TEMP/rel"
+          curl -sSfL -o "zero-${TAG}-${{ matrix.asset }}" "$base/zero-${TAG}-${{ matrix.asset }}"
+          curl -sSfL -o SHA256SUMS.txt "$base/SHA256SUMS.txt"
+          grep "zero-${TAG}-${{ matrix.asset }}" SHA256SUMS.txt | sha256sum -c -
+          case "${{ matrix.asset }}" in
+            *.zip) unzip -q "zero-${TAG}-${{ matrix.asset }}" ;;
+            *) tar -xzf "zero-${TAG}-${{ matrix.asset }}" ;;
+          esac
+          ls -la zero-*/
+
+      - name: Run the smoke test
+        run: |
+          dir=$(ls -d "$RUNNER_TEMP"/rel/zero-*/ | head -1)
+          python scripts/lean-smoke/run_smoke.py "${dir}${{ matrix.binary }}"

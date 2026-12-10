@@ -1,0 +1,142 @@
+#!/usr/bin/env python3
+"""End-to-end smoke test of a Zero lean build against the scripted model.
+
+Usage: run_smoke.py <path to zero binary>
+
+Two passes, each in its own temporary profile and workspace (the user's
+configuration is never touched):
+
+  1. sandbox as shipped   - informational: reports whether the platform
+                            sandbox lets a shell command through on this machine
+  2. sandbox switched off - required: file tools and the shell must work
+
+Exits non-zero if the required pass fails.
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+MARKER = "lean-smoke-marker-7391"
+PORT = 18931
+LEAN_TOOLS = ["edit_file", "exec_command", "read_file", "view_image", "write_file", "write_stdin"]
+
+
+def run_pass(zero, sandbox_enabled):
+    """Returns the list of failed checks for one pass."""
+    root = tempfile.mkdtemp(prefix="lean-smoke-")
+    work = os.path.join(root, "work")
+    os.makedirs(work)
+    log = os.path.join(root, "requests.jsonl")
+    env = dict(os.environ)
+    # One isolated profile on every platform: XDG on Linux/macOS, AppData on Windows.
+    for key in ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "APPDATA", "LOCALAPPDATA"):
+        env[key] = os.path.join(root, key.lower())
+        os.makedirs(env[key], exist_ok=True)
+
+    def zero_run(*args, timeout=180):
+        return subprocess.run([zero, *args], cwd=work, env=env, stdin=subprocess.DEVNULL,
+                              capture_output=True, text=True, timeout=timeout)
+
+    failures = []
+    server = subprocess.Popen([sys.executable, os.path.join(HERE, "fake_model.py"), str(PORT), log])
+    try:
+        for _ in range(50):
+            try:
+                urllib.request.urlopen("http://127.0.0.1:%d/v1/models" % PORT, timeout=1).read()
+                break
+            except OSError:
+                time.sleep(0.2)
+
+        added = zero_run("providers", "add", "custom-openai-compatible", "--name", "smoke",
+                         "--base-url", "http://127.0.0.1:%d/v1" % PORT, "--model", "smoke-model",
+                         "--auth-header-value", "Bearer no-key")
+        if added.returncode != 0:
+            return ["providers add failed: " + added.stdout + added.stderr]
+        if not sandbox_enabled:
+            match = re.search(r"Added provider smoke to (.+config\.json)", added.stdout)
+            if not match:
+                return ["could not find the config path in: %r" % added.stdout]
+            path = match.group(1).strip()
+            with open(path, encoding="utf-8") as handle:
+                config = json.load(handle)
+            config["sandbox"] = {"enabled": False}
+            with open(path, "w", encoding="utf-8") as handle:
+                json.dump(config, handle, indent=2)
+
+        policy = zero_run("sandbox", "policy")
+        print("  sandbox:", " | ".join(line for line in policy.stdout.splitlines()
+                                       if line.split(":")[0] in ("mode", "backend", "backend_available", "enforcement_level")))
+
+        run = zero_run("exec", "--lean", "--auto", "high", "--max-turns", "6",
+                       "--output-format", "stream-json", "smoke test")
+        events = []
+        for line in run.stdout.splitlines():
+            if line.startswith("{"):
+                try:
+                    events.append(json.loads(line))
+                except ValueError:
+                    pass
+        results = [e for e in events if e.get("type") == "tool_result"]
+        for event in results:
+            print("  tool_result:", event.get("status"), repr(str(event.get("output"))[:220]))
+        print("  exit code:", run.returncode)
+        if run.stderr.strip():
+            print("  stderr:", run.stderr.strip()[:500])
+
+        if run.returncode != 0:
+            failures.append("zero exec exited with %d" % run.returncode)
+        written = os.path.join(work, "smoke.txt")
+        if not os.path.exists(written) or "written by lean smoke" not in open(written, encoding="utf-8").read():
+            failures.append("write_file did not create smoke.txt with the expected content")
+        if not any(MARKER in str(e.get("output")) for e in results):
+            failures.append("exec_command did not return the shell output (marker missing)")
+
+        requests = [json.loads(line) for line in open(log, encoding="utf-8")] if os.path.exists(log) else []
+        if not requests:
+            failures.append("the model server received no request")
+        else:
+            first = requests[0]
+            system = "".join(m.get("content") or "" for m in first.get("messages", [])
+                             if m.get("role") == "system" and isinstance(m.get("content"), str))
+            names = sorted(t.get("function", {}).get("name", "") for t in first.get("tools", []))
+            print("  requests: %d | system prompt: %d chars | tools: %s" % (len(requests), len(system), ", ".join(names)))
+            if len(system) > 6000:
+                failures.append("system prompt is %d chars; lean should be well under 6000" % len(system))
+            if names != LEAN_TOOLS:
+                failures.append("unexpected lean tool set: %s" % names)
+    finally:
+        server.terminate()
+        server.wait(timeout=10)
+    return failures
+
+
+def main():
+    zero = os.path.abspath(sys.argv[1])
+    version = subprocess.run([zero, "--version"], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+    print("version:", version.stdout.strip())
+    if "lean" not in version.stdout:
+        print("FAILED: binary does not report a lean version")
+        return 1
+
+    print("\nPass 1: sandbox as shipped (informational)")
+    shipped = run_pass(zero, sandbox_enabled=True)
+    print("  result:", "ok" if not shipped else "; ".join(shipped))
+
+    print("\nPass 2: sandbox switched off (required)")
+    required = run_pass(zero, sandbox_enabled=False)
+    print("  result:", "ok" if not required else "; ".join(required))
+
+    print()
+    print("SUMMARY sandbox-as-shipped:", "PASS" if not shipped else "FAIL")
+    print("SUMMARY sandbox-off:", "PASS" if not required else "FAIL")
+    return 1 if required else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
