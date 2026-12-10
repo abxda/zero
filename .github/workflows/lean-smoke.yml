@@ -55,7 +55,7 @@ jobs:
           curl -sSfL -o SHA256SUMS.txt "$base/SHA256SUMS.txt"
           grep "zero-${TAG}-${{ matrix.asset }}" SHA256SUMS.txt | sha256sum -c -
           case "${{ matrix.asset }}" in
-            *.zip) unzip -q "zero-${TAG}-${{ matrix.asset }}" ;;
+            *.zip) python -m zipfile -e "zero-${TAG}-${{ matrix.asset }}" . ;;
             *) tar -xzf "zero-${TAG}-${{ matrix.asset }}" ;;
           esac
           ls -la zero-*/
