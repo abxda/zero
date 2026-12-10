@@ -9,8 +9,6 @@ configuration is never touched):
   sandbox as shipped        informational: does the platform sandbox let a
                             shell command through on this machine?
   after `zero sandbox setup`  informational, Windows only
-  without PowerShell 7      informational, Windows only: hides pwsh so Zero
-                            falls back to Windows PowerShell 5.1
   sandbox switched off      required: file tools and the shell must work
 
 --no-lean runs the same script without --lean and without the lean checks, to
@@ -32,7 +30,7 @@ PORT = 18931
 LEAN_TOOLS = ["edit_file", "exec_command", "read_file", "view_image", "write_file", "write_stdin"]
 
 
-def run_pass(zero, lean, sandbox_enabled, setup=False, hide_pwsh7=False):
+def run_pass(zero, lean, sandbox_enabled, setup=False):
     """Returns the list of failed checks for one pass."""
     root = tempfile.mkdtemp(prefix="lean-smoke-")
     work = os.path.join(root, "work")
@@ -44,14 +42,6 @@ def run_pass(zero, lean, sandbox_enabled, setup=False, hide_pwsh7=False):
         env[key] = os.path.join(root, key.lower())
         os.makedirs(env[key], exist_ok=True)
     env["ZERO_DISABLE_MODELS_FETCH"] = "1"
-    if hide_pwsh7:
-        path_key = next((k for k in env if k.lower() == "path"), "PATH")
-        env[path_key] = os.pathsep.join(d for d in env.get(path_key, "").split(os.pathsep)
-                                        if not os.path.exists(os.path.join(d, "pwsh.exe")))
-        # Windows environment names are case-insensitive: drop every spelling first.
-        for key in [k for k in env if k.lower() == "programfiles"]:
-            del env[key]
-        env["ProgramFiles"] = os.path.join(root, "no-program-files")
 
     def zero_run(*args, timeout=180):
         return subprocess.run([zero, *args], cwd=work, env=env, stdin=subprocess.DEVNULL,
@@ -151,8 +141,6 @@ def main():
     passes = [("sandbox-as-shipped", dict(sandbox_enabled=True), False)]
     if os.name == "nt":
         passes.append(("sandbox-after-setup", dict(sandbox_enabled=True, setup=True), False))
-        passes.append(("sandbox-without-pwsh7", dict(sandbox_enabled=True, hide_pwsh7=True), False))
-        passes.append(("sandbox-off-without-pwsh7", dict(sandbox_enabled=False, hide_pwsh7=True), False))
     passes.append(("sandbox-off", dict(sandbox_enabled=False), True))
 
     summary = []

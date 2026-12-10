@@ -102,6 +102,12 @@ go build -o zero-windows-sandbox-setup.exe ./cmd/zero-windows-sandbox-setup
 
 Los dos auxiliares de Windows van en la misma carpeta que `zero.exe`. También se puede compilar para Windows desde Linux con `CGO_ENABLED=0 GOOS=windows GOARCH=amd64`.
 
+### 3.1 Binarios publicados
+
+En *Releases* del fork hay paquetes listos para Linux x64 (`.tar.gz`) y Windows x64 (`.zip`), con `SHA256SUMS.txt`. Cada uno trae `zero`, sus auxiliares de sandbox, este documento y un `LEEME.txt` de inicio rápido. Se compilan con `-trimpath -ldflags "-s -w -X …cli.version=<versión>"` y `CGO_ENABLED=0`, para que no lleven rutas de la máquina donde se compilaron.
+
+Las etiquetas no llevan `v` (por ejemplo `0.14.0-lean.6`) para no disparar el flujo de publicación del original. `zero upgrade` y `zero update --apply` buscan en el proyecto original: instalarían un Zero sin modo lean.
+
 ## 4. Usar
 
 ```bash
@@ -159,6 +165,22 @@ Pruebas: pasan las suites de `agent`, `sandbox`, `tools`, `config`, `providermod
 - `internal/cli`: `TestRunDoctorFormatsRedactedProviderDiagnostics` y `TestRunDoctorConnectivityProbesProvider`.
 - `internal/tui`: `TestRelativeAgeFormatsLastActivity` (depende de la fecha del día).
 
+### 5.1 Prueba del release en Linux y Windows
+
+`scripts/lean-smoke/` ejecuta un binario de punta a punta contra un modelo simulado en `127.0.0.1`: configura el proveedor, corre `zero exec --lean`, crea un archivo con `write_file`, ejecuta un `echo` por la shell del sistema y revisa el tamaño del prompt y la lista de herramientas enviados. No necesita modelo ni red. El flujo `lean-smoke` descarga el release, verifica la suma y corre esa prueba en `ubuntu-latest` y `windows-latest`; además compila `v0.14.0` sin modificar y le pasa la misma prueba, para distinguir lo que cambió esta rama de lo que ya hacía el original.
+
+| Sistema | Sandbox de fábrica | Tras `zero sandbox setup` | Sandbox apagado |
+|---|---|---|---|
+| Linux (Ubuntu de GitHub Actions) | Archivos y shell bien | No aplica | Archivos y shell bien |
+| Windows (Windows Server de GitHub Actions) | Archivos bien; **la shell falla** | Archivos bien; **la shell falla** | Archivos y shell bien |
+| Windows, `v0.14.0` sin modificar | Igual: la shell falla | Igual: la shell falla | Archivos y shell bien |
+
+En Windows, con el sandbox de fábrica, PowerShell 7 no llega a arrancar (`Unable to load DLL 'BCrypt.dll'`); tras `zero sandbox setup` el auxiliar responde `windows sandbox setup is out of date: permission roots or deny lists changed`. Las dos cosas pasan igual en el original, así que no las introdujo esta rama. Ese equipo de pruebas trae PowerShell 7; un Windows de escritorio con solo PowerShell 5.1 no se probó.
+
+**Recomendación para Windows hoy:** poner `"sandbox": {"enabled": false}` en el `config.json` de Zero. Sin sandbox, la protección que queda es la aprobación: en la interfaz, dejar el modo `ask`; en `zero exec`, no usar `--auto high` sobre carpetas con datos que no se puedan perder.
+
+Aparte, el release descargado se probó contra un modelo real en Linux (tarea completa, interfaz, cero conexiones externas con la caché vacía) y, con Wine, el `.exe` creó y leyó un archivo contra el mismo modelo.
+
 ## 6. Abierto
 
 Nada de esto está hecho. Está ordenado por valor para un despliegue interno sin salida a internet.
@@ -171,10 +193,10 @@ Nada de esto está hecho. Está ordenado por valor para un despliegue interno si
 
    Varias solo necesitan invertir la expectativa; las que prueban el arranque diferido necesitan un servidor de fábrica activado de prueba. Hay que decidir además qué pasa con quien ya tenía Exa en uso sin haberlo configurado.
 2. **Textos de la interfaz en inglés.** La barra y `/tokens` usan palabras sencillas (*context*, *session*), pero la interfaz no tiene traducción; para usuarios no expertos de habla hispana convendría una. También queda la opción "no volver a preguntar" por archivo, que obliga a aprobar cada archivo nuevo; y compactar los esquemas de `request_permissions` y `ask_user`, que suman unos 1 000 tokens.
-3. **Windows sin probar en ejecución.** Compila para `windows/amd64` y `windows/arm64`, pero no se ha corrido. El sandbox de Windows es un mecanismo distinto (permisos de archivos y los dos auxiliares) y hay que probarlo antes de repartirlo.
-4. **Sandbox activo sin medir.** Las mediciones se hicieron con el sandbox desactivado porque en la máquina de pruebas `bwrap` no puede crear espacios de nombres (restricción de AppArmor en Ubuntu). Falta medir lean con el sandbox funcionando.
+3. **Sandbox de Windows: la shell no funciona con él activo.** Medido en un Windows real (sección 5.1): con el sandbox de fábrica, las herramientas de archivos funcionan pero todo comando de shell falla, igual que en `v0.14.0` sin modificar. Con `"sandbox": {"enabled": false}` funciona todo. Falta averiguar la causa (PowerShell 7 no arranca bajo el token restringido; tras `zero sandbox setup` el auxiliar dice que la preparación está desactualizada) y probar en un Windows de escritorio, que suele traer solo PowerShell 5.1. La interfaz interactiva tampoco se ha manejado en Windows.
+4. **Sandbox activo sin medir.** En un Ubuntu de GitHub Actions el sandbox de fábrica (`bwrap`) sí deja correr la shell (sección 5.1), así que funciona donde el sistema lo permite; lo que falta es medir tiempos con él. Las mediciones se hicieron con el sandbox desactivado porque en la máquina de pruebas `bwrap` no puede crear espacios de nombres (restricción de AppArmor en Ubuntu). Falta medir lean con el sandbox funcionando.
 5. **Por qué Zero necesita más turnos que PI.** 8,1 contra 6,8 por tarea. Candidatos sin confirmar: el formato de salida de `exec_command`, el texto de las herramientas de archivos, y que el modelo reescribe scripts que ya funcionaban (una tarea agotó así los 25 turnos con el entregable ya correcto).
 6. **Esfuerzo de razonamiento y tope de turnos.** No se exploraron; se dejaron fijos para comparar en igualdad.
 7. **Ponerse al día con el original.** La rama parte de `v0.14.0`; la rama `main` del original ya tiene commits posteriores.
-8. **Binarios publicados.** No hay release en este fork; hoy se compila desde el código.
+8. **Publicar releases a mano.** Los paquetes del release se compilan y suben a mano (sección 3.1). El flujo `release-artifacts` del original no se usa: se dispara con etiquetas `v*` y por eso las etiquetas de este fork no llevan `v`.
 9. **Las tres pruebas que ya fallaban** en `v0.14.0` (sección 5) siguen sin arreglar.
