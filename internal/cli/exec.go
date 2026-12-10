@@ -186,8 +186,12 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 
 	// Refresh the models.dev pricing/limits cache in the background when stale;
 	// the overlay is read at registry construction from the cache file, so this
-	// benefits the next run and never blocks or fails this one.
-	modelregistry.StartModelsDevRefresh()
+	// benefits the next run and never blocks or fails this one. Lean mode skips
+	// it: a lean run opens no outside connection unless a tool that needs one is
+	// requested by name (ZERO_DISABLE_MODELS_FETCH=1 does the same without lean).
+	if !execLeanRequested(options) {
+		modelregistry.StartModelsDevRefresh()
+	}
 
 	// A mode seeds model/effort/max-turns/tool filters as a preset. Expand it up
 	// front — before tool-filter validation and the --list-tools branch — so a
@@ -382,6 +386,14 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 				cfg, err := deps.resolveMCPConfig(root, excludeProject)
 				if err != nil {
 					return cfg, err
+				}
+				// Say so when a requested tool brings a built-in remote server
+				// back: from here on what the model sends to that tool leaves the
+				// machine, which a lean run otherwise never does.
+				for name, server := range cfg.Servers {
+					if config.IsUnconfiguredDefault(name, server) && !server.Disabled && namesMCPToolOf(options.enabledTools, name) {
+						_, _ = fmt.Fprintf(stderr, "[zero] NOTICE: lean run connects to the built-in MCP server %s (%s) because one of its tools was requested by name. What the model sends to those tools leaves this machine.\n", name, server.URL)
+					}
 				}
 				return withoutUnconfiguredDefaultMCPServers(cfg, options.enabledTools), nil
 			}
@@ -1211,13 +1223,21 @@ func writeExecProviderError(stdout io.Writer, stderr io.Writer, format execOutpu
 // the small default tool set. --use-spec keeps the full set because its draft
 // session needs submit_spec. Runs after applyExecMode so explicit flag > mode >
 // lean default.
-func applyExecLean(options *execOptions) {
-	if !options.lean {
-		switch strings.ToLower(strings.TrimSpace(os.Getenv("ZERO_LEAN"))) {
-		case "1", "true", "on", "yes":
-			options.lean = true
-		}
+// execLeanRequested reports whether lean mode was asked for, by --lean or by
+// ZERO_LEAN in the environment.
+func execLeanRequested(options execOptions) bool {
+	if options.lean {
+		return true
 	}
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("ZERO_LEAN"))) {
+	case "1", "true", "on", "yes":
+		return true
+	}
+	return false
+}
+
+func applyExecLean(options *execOptions) {
+	options.lean = execLeanRequested(*options)
 	if !options.lean || options.useSpec {
 		return
 	}

@@ -2,7 +2,7 @@
 
 Esta rama parte de la versión publicada `v0.14.0` de Zero y le añade un modo delgado para modelos locales, más cuatro arreglos. El objetivo es gastar menos tokens y menos tiempo por tarea sin perder lo que el harness hace cumplir: permisos, sandbox, protección de sobrescritura y tope de turnos.
 
-Este documento es el punto de entrada para quien continúe el trabajo. La sección 6 lista lo que queda abierto.
+Este documento es el punto de entrada para quien continúe el trabajo. **La sección 2 describe un riesgo de salida de datos a internet que toda herramienta derivada debe conocer.** La sección 6 lista lo que queda abierto.
 
 **Regla de este fork:** no abrir pull requests, issues ni comentarios en el proyecto original salvo que el dueño del fork lo pida de forma explícita. Los cambios se suben solo a este repositorio.
 
@@ -14,7 +14,7 @@ Este documento es el punto de entrada para quien continúe el trabajo. La secci�
 | 6 herramientas por defecto en lean: `read_file`, `write_file`, `edit_file`, `exec_command`, `write_stdin`, `view_image`. `--enabled-tools` cambia la lista | `internal/agent/lean.go`, `internal/cli/exec.go` | Solo con `--lean` |
 | Esquemas compactos de `exec_command` y `write_stdin`; conservan `sandbox_permissions`, `additional_permissions`, `justification` y `prefix_rule` | `internal/agent/lean.go`, `loop.go` | Solo con `--lean` |
 | No se envían bloques vacíos: semilla de workspace, mapa de repo sin archivos, `<specialists>` si `Task` no está visible | `internal/agent/system_prompt.go` | Solo con `--lean` |
-| Sin servidores MCP de fábrica en lean (ver sección 2) | `internal/cli/exec.go` | Solo con `--lean` |
+| Sin conexiones a internet en lean: ni servidores MCP de fábrica ni refresco de `models.dev` (ver sección 2) | `internal/cli/exec.go` | Solo con `--lean` |
 | `python3 - <<'EOF'`, `psql <<<'...'`, `node < script.js` ya no se bloquean como comandos interactivos. `python3` a secas, editores y paginadores siguen bloqueados | `internal/sandbox/analyzer.go`, `safe_command.go` | Siempre |
 | `update_plan` acepta identificadores numéricos | `internal/tools/update_plan.go` | Siempre |
 | Un endpoint personalizado ya no descarga el índice de `models.dev` en cada arranque | `internal/providermodelcatalog/remote.go` | Siempre |
@@ -24,30 +24,52 @@ Tamaños medidos con un modelo local: el texto de sistema pasa de unos 17 500 ca
 
 Lo que **no** se tocó: permisos por nivel de autonomía, sandbox, protección de sobrescritura de `write_file`, detección de archivo cambiado en `edit_file` y tope de turnos. Un `SystemPrompt` explícito sigue teniendo prioridad sobre el núcleo lean.
 
-## 2. Conexiones a internet
+## 2. Riesgo: salida de datos a internet
 
-Zero de serie abre dos conexiones externas al arrancar un `exec`, aunque el modelo sea local:
+**Léelo antes de construir algo encima de este fork.** Zero fue diseñado para modelos en la nube y trae de fábrica conexiones a servicios externos. Con un modelo local o interno eso es fácil de pasar por alto: el modelo corre dentro de la red, pero el harness puede salir de ella.
 
-- **`mcp.exa.ai`**: el servidor MCP de Exa (búsqueda web) viene activado de fábrica.
-- **`models.dev`**: con un proveedor personalizado, Zero descargaba el índice completo para buscar la ventana de contexto de un proveedor que no puede estar ahí.
+### 2.1 Qué sale y hacia dónde
 
-En esta rama:
-
-| Modo | Exa | `models.dev` (endpoint personalizado) |
+| Destino | Cuándo ocurre | Qué viaja |
 |---|---|---|
-| `zero exec --lean` | No se conecta | No se descarga |
-| `zero exec --lean --enabled-tools ...` sin herramientas de Exa | No se conecta | No se descarga |
-| `zero exec --lean --enabled-tools ...,mcp_exa_web_search_exa` | **Se conecta**: se pidió por nombre | No se descarga |
-| `zero exec` sin `--lean` | **Se conecta**, igual que el original | No se descarga |
+| `mcp.exa.ai` (servidor MCP de Exa, búsqueda web) | Al arrancar, cada vez que Exa está activo | El saludo del protocolo MCP y la petición de la lista de herramientas. Revela la IP de salida y que se usa Zero. No se inspeccionó el contenido: va cifrado |
+| `mcp.exa.ai` | Cada vez que el modelo llama a `mcp_exa_web_search_exa` o `mcp_exa_web_fetch_exa` | **El texto de la consulta que redacta el modelo** y las URL que pide leer. El modelo redacta la consulta a partir de lo que tiene en contexto: código, nombres de archivos, datos, mensajes de error. Nada lo filtra |
+| `models.dev` | En segundo plano, como mucho una vez cada 24 horas por máquina | Una petición GET sin datos del usuario; descarga un índice de unos 7 MB. Revela la IP de salida |
+| `models.dev` | En el original, en cada `exec` con un endpoint personalizado. **Eliminado en esta rama** | Igual que la anterior |
+
+El riesgo real es la segunda fila. Con la búsqueda web activa, un modelo que trabaja sobre datos internos puede copiar parte de ellos en una consulta, y con `--auto high` lo hace sin pedir permiso.
+
+### 2.2 Qué hace esta rama
+
+| Modo | Exa | `models.dev` |
+|---|---|---|
+| `zero exec --lean` | No se conecta | No se conecta |
+| `zero exec --lean --enabled-tools ...` sin herramientas de Exa | No se conecta | No se conecta |
+| `zero exec --lean --enabled-tools ...,mcp_exa_web_search_exa` | **Se conecta**, con aviso en la salida de error | No se conecta |
+| `zero exec` sin `--lean` | **Se conecta en cada arranque**, igual que el original | **Refresco en segundo plano** cada 24 horas |
 | Interfaz interactiva (`zero`) | **Se conecta**, igual que el original | Sin revisar |
 
-En lean se descartan los servidores MCP de fábrica que el usuario no configuró, salvo que `--enabled-tools` nombre una de sus herramientas (`mcp_<servidor>_...`). Los servidores que el usuario escribió en su configuración se respetan cuando pasa su propia lista en `--enabled-tools`. Con la lista por defecto de lean no se arranca ningún servidor MCP, porque ninguna de sus herramientas sería visible.
+Comprobado con la caché vacía y traza de llamadas al sistema: un `zero exec --lean` contra un modelo local solo abre conexiones hacia el servidor del modelo. Sin `--lean`, el mismo comando abre dos conexiones a internet.
 
-`zero mcp enable exa` no sirve para esto: como Exa ya viene activado, el comando no escribe nada en la configuración y el servidor sigue contando como "de fábrica sin configurar".
+En lean se descartan los servidores MCP de fábrica que el usuario no configuró, salvo que `--enabled-tools` nombre una de sus herramientas (`mcp_<servidor>_...`). Los servidores que el usuario escribió en su configuración se respetan cuando pasa su propia lista en `--enabled-tools`. Con la lista por defecto de lean no se arranca ningún servidor MCP.
 
-### Búsqueda web cuando se necesite
+### 2.3 Reglas para herramientas derivadas
 
-La búsqueda web se activa por corrida, nombrando las herramientas de Exa:
+Para cualquier script, servicio o agente que invoque este binario:
+
+1. **Invocar siempre con `--lean`** (o `ZERO_LEAN=1` en el entorno). Sin él, Zero se conecta a Exa en cada arranque. Un olvido aquí no da error: simplemente sale a internet.
+2. **No añadir `mcp_exa_...` a `--enabled-tools` por defecto.** La búsqueda web es una decisión por corrida, tomada por una persona que sabe qué datos hay en el contexto.
+3. **Nunca activar la búsqueda web sobre datos internos, personales o confidenciales.** No hay filtro entre el contexto del modelo y la consulta que sale.
+4. **Vigilar el aviso.** Cuando lean conecta a un servidor de fábrica, escribe en la salida de error una línea que empieza con `[zero] NOTICE: lean run connects to the built-in MCP server`. Una herramienta derivada puede buscar esa línea y abortar si no la esperaba.
+5. **Fuera de lean, apagar por configuración** en cada perfil: `zero mcp disable exa` y `ZERO_DISABLE_MODELS_FETCH=1` en el entorno.
+6. **No confiar solo en el harness.** La garantía de que nada sale la da la red: un cortafuegos de salida o una máquina sin ruta a internet. Lo de esta rama reduce el riesgo por defecto, no sustituye ese control.
+7. **Un servidor MCP propio no pasa por este filtro.** Si se configura uno en el perfil, lean lo arranca cuando el usuario pasa su lista de herramientas; revisar a dónde apunta.
+
+`zero mcp enable exa` no reactiva Exa en lean: como Exa ya viene activado, el comando no escribe nada en la configuración y el servidor sigue contando como "de fábrica sin configurar".
+
+### 2.4 Búsqueda web cuando se necesite
+
+Se activa por corrida, nombrando las herramientas de Exa:
 
 ```bash
 zero exec --lean --auto high \
@@ -55,15 +77,9 @@ zero exec --lean --auto high \
   "<tarea que requiere buscar en la web>"
 ```
 
-En esa corrida Zero se conecta a `mcp.exa.ai` y las consultas que redacta el modelo salen hacia Exa. La siguiente corrida sin esas herramientas vuelve a no conectarse. Probado: el modelo buscó, obtuvo resultados y respondió con la fuente.
+En esa corrida Zero se conecta a `mcp.exa.ai` y las consultas del modelo salen hacia Exa. La siguiente corrida sin esas herramientas vuelve a no conectarse. Probado: el modelo buscó, obtuvo resultados y respondió con la fuente.
 
-Para cortar Exa también fuera de lean, hoy hay que hacerlo por configuración, una vez por perfil:
-
-```bash
-zero mcp disable exa
-```
-
-Sigue existiendo un refresco en segundo plano del catálogo de precios de `models.dev` para proveedores catalogados. Se apaga con `ZERO_DISABLE_MODELS_FETCH=1`.
+Con `--auto low` o `--auto medium` las herramientas de Exa están marcadas como de red y requieren permiso; no se probó en esos niveles.
 
 ## 3. Compilar
 
@@ -71,12 +87,12 @@ Requiere Go; el propio `go` descarga el toolchain 1.26.11 que pide `go.mod`. No 
 
 ```bash
 # Linux o macOS
-go build -ldflags "-X github.com/Twigpine/zero/internal/cli.version=0.14.0-lean.4" -o zero ./cmd/zero
+go build -ldflags "-X github.com/Twigpine/zero/internal/cli.version=0.14.0-lean.5" -o zero ./cmd/zero
 ```
 
 ```powershell
 # Windows (PowerShell)
-go build -ldflags "-X github.com/Twigpine/zero/internal/cli.version=0.14.0-lean.4" -o zero.exe ./cmd/zero
+go build -ldflags "-X github.com/Twigpine/zero/internal/cli.version=0.14.0-lean.5" -o zero.exe ./cmd/zero
 go build -o zero-windows-command-runner.exe ./cmd/zero-windows-command-runner
 go build -o zero-windows-sandbox-setup.exe ./cmd/zero-windows-sandbox-setup
 ```
@@ -111,7 +127,7 @@ Suite de 6 tareas agénticas (Excel, dashboard y serie de tiempo, en Python y en
 - La rama reduce un tercio el tiempo y a la cuarta parte los tokens frente al Zero de serie.
 - La diferencia que queda con PI es de turnos: el modelo da más vueltas con Zero.
 - El tiempo de arranque hasta la primera petición bajó de 1,4 s a 0,06 s.
-- Las mediciones son de la versión `lean.2`. Los cambios de `lean.3` y `lean.4` (sección 2, lean con `--enabled-tools`) no alteran la ruta medida.
+- Las mediciones son de la versión `lean.2`. Los cambios posteriores (sección 2) solo afectan a las conexiones externas, no a la ruta medida.
 
 Comprobado en vivo con `--lean`: con `--auto low` se deniegan las llamadas de shell; `write_file` rechaza sobrescribir un archivo existente sin `overwrite`; `python3` sin argumentos sigue bloqueado; con la configuración de fábrica el sandbox sigue en modo `enforce`.
 

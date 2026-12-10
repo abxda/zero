@@ -1690,6 +1690,9 @@ Flags:
       --lean                        Compact system prompt, policy and tool schemas, and a small
                                     default tool set (override with --enabled-tools). Permissions,
                                     sandbox and tool safeguards are unchanged. Also ZERO_LEAN=1
+                                    A lean run opens no outside connection (no built-in MCP
+                                    server, no models.dev refresh) unless --enabled-tools names
+                                    a tool of one, e.g. mcp_exa_web_search_exa. See LEAN.md
 `)
 	return err
 }
