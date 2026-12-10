@@ -45,8 +45,12 @@ def run_pass(zero, lean, sandbox_enabled, setup=False, hide_pwsh7=False):
         os.makedirs(env[key], exist_ok=True)
     env["ZERO_DISABLE_MODELS_FETCH"] = "1"
     if hide_pwsh7:
-        env["PATH"] = os.pathsep.join(d for d in env.get("PATH", "").split(os.pathsep)
-                                      if not os.path.exists(os.path.join(d, "pwsh.exe")))
+        path_key = next((k for k in env if k.lower() == "path"), "PATH")
+        env[path_key] = os.pathsep.join(d for d in env.get(path_key, "").split(os.pathsep)
+                                        if not os.path.exists(os.path.join(d, "pwsh.exe")))
+        # Windows environment names are case-insensitive: drop every spelling first.
+        for key in [k for k in env if k.lower() == "programfiles"]:
+            del env[key]
         env["ProgramFiles"] = os.path.join(root, "no-program-files")
 
     def zero_run(*args, timeout=180):
