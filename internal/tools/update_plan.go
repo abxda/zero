@@ -2,7 +2,9 @@ package tools
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 	"sync"
 )
@@ -112,6 +114,16 @@ func parsePlanItems(value any) ([]PlanItem, error) {
 		}
 		// id is optional: weaker models can't reliably mint stable ids, and the
 		// plan is displayed by 1-based position anyway. Auto-number when omitted.
+		// A numeric id (1, 2, ...) is what models most often send; coerce it to
+		// its string form instead of rejecting the whole plan.
+		switch number := object["id"].(type) {
+		case float64:
+			object["id"] = strconv.FormatFloat(number, 'f', -1, 64)
+		case int:
+			object["id"] = strconv.Itoa(number)
+		case json.Number:
+			object["id"] = number.String()
+		}
 		id, err := stringArgWithEmpty(object, "id", fmt.Sprintf("%d", index+1), false, true)
 		if err != nil {
 			return nil, fmt.Errorf("plan item %d %s", index+1, err.Error())
