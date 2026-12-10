@@ -84,12 +84,43 @@ func AnalyzeCommand(script string) AnalysisResult {
 // cannot be parsed (e.g. a Windows cmd.exe string), so callers fall through to
 // the regex path rather than hard-blocking.
 func astCommandFields(command string) [][]string {
+	parsed := astCommands(command)
+	if parsed == nil {
+		return nil
+	}
+	commands := make([][]string, 0, len(parsed))
+	for _, cmd := range parsed {
+		commands = append(commands, cmd.fields)
+	}
+	return commands
+}
+
+// astCommand is one simple command extracted from the parsed shell tree.
+type astCommand struct {
+	fields []string
+	// stdinRedirected is true when the command's statement feeds its standard
+	// input from a here-document (<<, <<-), a here-string (<<<) or a file (<).
+	// A REPL-capable program reads its program from that input and exits; it
+	// does not wait on a terminal.
+	stdinRedirected bool
+}
+
+// astCommands is astCommandFields plus, for each command, whether its stdin is
+// redirected. It returns nil when the command cannot be parsed.
+func astCommands(command string) []astCommand {
 	file, err := syntax.NewParser().Parse(strings.NewReader(command), "")
 	if err != nil {
 		return nil
 	}
-	var commands [][]string
+	stdinRedirected := map[*syntax.CallExpr]bool{}
+	var commands []astCommand
 	syntax.Walk(file, func(node syntax.Node) bool {
+		if stmt, ok := node.(*syntax.Stmt); ok {
+			if call, ok := stmt.Cmd.(*syntax.CallExpr); ok && stmtRedirectsStdin(stmt) {
+				stdinRedirected[call] = true
+			}
+			return true
+		}
 		call, ok := node.(*syntax.CallExpr)
 		if !ok || len(call.Args) == 0 {
 			return true
@@ -115,10 +146,28 @@ func astCommandFields(command string) [][]string {
 		for _, word := range call.Args {
 			fields = append(fields, wordText(word))
 		}
-		commands = append(commands, fields)
+		commands = append(commands, astCommand{fields: fields, stdinRedirected: stdinRedirected[call]})
 		return true
 	})
 	return commands
+}
+
+// stmtRedirectsStdin reports whether stmt redirects file descriptor 0 from a
+// here-document, here-string or file.
+func stmtRedirectsStdin(stmt *syntax.Stmt) bool {
+	for _, redir := range stmt.Redirs {
+		if redir == nil {
+			continue
+		}
+		if redir.N != nil && redir.N.Value != "0" {
+			continue
+		}
+		switch redir.Op {
+		case syntax.RdrIn, syntax.Hdoc, syntax.DashHdoc, syntax.WordHdoc:
+			return true
+		}
+	}
+	return false
 }
 
 // isLiteralWord reports whether every part of word is a static literal (bare or

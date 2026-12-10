@@ -110,6 +110,16 @@ var nonInteractiveREPLFlags = map[string][]string{
 	"mongosh": {"--eval", "-f", "--file"},
 }
 
+// readsProgramFromStdin reports whether program is a REPL-capable interpreter or
+// client that executes whatever arrives on a non-terminal stdin and then exits.
+// These are the programs that are interactive only when started bare.
+func readsProgramFromStdin(program string) bool {
+	if _, ok := nonInteractiveREPLFlags[program]; ok {
+		return true
+	}
+	return program == "sqlite3"
+}
+
 // infoExitFlags make ANY repl/interactive program print a message and exit
 // instead of opening a prompt. `--version` and `--help` are unambiguous across
 // these programs (unlike, say, `-v`, which is "version" for node but "verbose"
@@ -228,8 +238,15 @@ func DetectInteractiveCommand(command string, goos string) InteractiveCommandRes
 	// (ssh with a trailing command, python -c, etc. remain allowed). A command
 	// the parser cannot handle (Windows cmd.exe, obfuscation) yields no commands
 	// and falls through unchanged — the guard never hard-blocks on a parse error.
-	for _, fields := range astCommandFields(command) {
-		if result, ok := inspectCommandFields(fields, goos); ok {
+	for _, cmd := range astCommands(command) {
+		// `python3 - <<'EOF' ... EOF`, `psql <<<'select 1'`, `node < script.js`:
+		// the program reads its input from the redirection and exits, so no
+		// terminal is involved. Only REPL-capable programs qualify; an editor or
+		// pager with redirected stdin still opens the terminal.
+		if cmd.stdinRedirected && readsProgramFromStdin(firstProgram(cmd.fields)) {
+			continue
+		}
+		if result, ok := inspectCommandFields(cmd.fields, goos); ok {
 			return result
 		}
 	}
