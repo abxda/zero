@@ -1,16 +1,21 @@
 #!/usr/bin/env python3
 """End-to-end smoke test of a Zero lean build against the scripted model.
 
-Usage: run_smoke.py <path to zero binary>
+Usage: run_smoke.py <path to zero binary> [--no-lean]
 
-Two passes, each in its own temporary profile and workspace (the user's
+Several passes, each in its own temporary profile and workspace (the user's
 configuration is never touched):
 
-  1. sandbox as shipped   - informational: reports whether the platform
-                            sandbox lets a shell command through on this machine
-  2. sandbox switched off - required: file tools and the shell must work
+  sandbox as shipped        informational: does the platform sandbox let a
+                            shell command through on this machine?
+  after `zero sandbox setup`  informational, Windows only
+  without PowerShell 7      informational, Windows only: hides pwsh so Zero
+                            falls back to Windows PowerShell 5.1
+  sandbox switched off      required: file tools and the shell must work
 
-Exits non-zero if the required pass fails.
+--no-lean runs the same script without --lean and without the lean checks, to
+compare against a build that has no lean mode. Exits non-zero if the required
+pass fails.
 """
 import json
 import os
@@ -27,7 +32,7 @@ PORT = 18931
 LEAN_TOOLS = ["edit_file", "exec_command", "read_file", "view_image", "write_file", "write_stdin"]
 
 
-def run_pass(zero, sandbox_enabled):
+def run_pass(zero, lean, sandbox_enabled, setup=False, hide_pwsh7=False):
     """Returns the list of failed checks for one pass."""
     root = tempfile.mkdtemp(prefix="lean-smoke-")
     work = os.path.join(root, "work")
@@ -38,6 +43,11 @@ def run_pass(zero, sandbox_enabled):
     for key in ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "APPDATA", "LOCALAPPDATA"):
         env[key] = os.path.join(root, key.lower())
         os.makedirs(env[key], exist_ok=True)
+    env["ZERO_DISABLE_MODELS_FETCH"] = "1"
+    if hide_pwsh7:
+        env["PATH"] = os.pathsep.join(d for d in env.get("PATH", "").split(os.pathsep)
+                                      if not os.path.exists(os.path.join(d, "pwsh.exe")))
+        env["ProgramFiles"] = os.path.join(root, "no-program-files")
 
     def zero_run(*args, timeout=180):
         return subprocess.run([zero, *args], cwd=work, env=env, stdin=subprocess.DEVNULL,
@@ -69,11 +79,19 @@ def run_pass(zero, sandbox_enabled):
             with open(path, "w", encoding="utf-8") as handle:
                 json.dump(config, handle, indent=2)
 
+        if not lean:
+            # A build without lean mode starts a remote MCP server by default; keep the test local.
+            zero_run("mcp", "disable", "exa")
+        if setup:
+            done = zero_run("sandbox", "setup", "--json")
+            print("  sandbox setup: rc=%d %s" % (done.returncode, " ".join((done.stdout + done.stderr).split())[:400]))
+
         policy = zero_run("sandbox", "policy")
         print("  sandbox:", " | ".join(line for line in policy.stdout.splitlines()
                                        if line.split(":")[0] in ("mode", "backend", "backend_available", "enforcement_level")))
 
-        run = zero_run("exec", "--lean", "--auto", "high", "--max-turns", "6",
+        mode = ["--lean"] if lean else []
+        run = zero_run("exec", *mode, "--auto", "high", "--max-turns", "6",
                        "--output-format", "stream-json", "smoke test")
         events = []
         for line in run.stdout.splitlines():
@@ -106,9 +124,9 @@ def run_pass(zero, sandbox_enabled):
                              if m.get("role") == "system" and isinstance(m.get("content"), str))
             names = sorted(t.get("function", {}).get("name", "") for t in first.get("tools", []))
             print("  requests: %d | system prompt: %d chars | tools: %s" % (len(requests), len(system), ", ".join(names)))
-            if len(system) > 6000:
+            if lean and len(system) > 6000:
                 failures.append("system prompt is %d chars; lean should be well under 6000" % len(system))
-            if names != LEAN_TOOLS:
+            if lean and names != LEAN_TOOLS:
                 failures.append("unexpected lean tool set: %s" % names)
     finally:
         server.terminate()
@@ -117,25 +135,37 @@ def run_pass(zero, sandbox_enabled):
 
 
 def main():
-    zero = os.path.abspath(sys.argv[1])
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    lean = "--no-lean" not in sys.argv
+    zero = os.path.abspath(args[0])
     version = subprocess.run([zero, "--version"], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
-    print("version:", version.stdout.strip())
-    if "lean" not in version.stdout:
+    print("version:", version.stdout.strip(), "| lean:", lean)
+    if lean and "lean" not in version.stdout:
         print("FAILED: binary does not report a lean version")
         return 1
 
-    print("\nPass 1: sandbox as shipped (informational)")
-    shipped = run_pass(zero, sandbox_enabled=True)
-    print("  result:", "ok" if not shipped else "; ".join(shipped))
+    passes = [("sandbox-as-shipped", dict(sandbox_enabled=True), False)]
+    if os.name == "nt":
+        passes.append(("sandbox-after-setup", dict(sandbox_enabled=True, setup=True), False))
+        passes.append(("sandbox-without-pwsh7", dict(sandbox_enabled=True, hide_pwsh7=True), False))
+        passes.append(("sandbox-off-without-pwsh7", dict(sandbox_enabled=False, hide_pwsh7=True), False))
+    passes.append(("sandbox-off", dict(sandbox_enabled=False), True))
 
-    print("\nPass 2: sandbox switched off (required)")
-    required = run_pass(zero, sandbox_enabled=False)
-    print("  result:", "ok" if not required else "; ".join(required))
+    summary = []
+    failed = False
+    for name, options, required in passes:
+        print("\nPass %s (%s)" % (name, "required" if required else "informational"))
+        try:
+            failures = run_pass(zero, lean, **options)
+        except Exception as error:  # an informational pass must not hide the others
+            failures = ["crashed: %r" % (error,)]
+        print("  result:", "ok" if not failures else "; ".join(failures))
+        summary.append("SUMMARY %s: %s" % (name, "PASS" if not failures else "FAIL"))
+        failed = failed or (required and bool(failures))
 
     print()
-    print("SUMMARY sandbox-as-shipped:", "PASS" if not shipped else "FAIL")
-    print("SUMMARY sandbox-off:", "PASS" if not required else "FAIL")
-    return 1 if required else 0
+    print("\n".join(summary))
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":

@@ -64,3 +64,42 @@ jobs:
         run: |
           dir=$(ls -d "$RUNNER_TEMP"/rel/zero-*/ | head -1)
           python scripts/lean-smoke/run_smoke.py "${dir}${{ matrix.binary }}"
+
+  # The same script against an unmodified v0.14.0 built from its tag, to tell
+  # apart what this branch changed from what the original already does.
+  baseline:
+    name: baseline v0.14.0 (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: windows-x64
+            os: windows-latest
+            ext: .exe
+            helpers: zero-windows-command-runner zero-windows-sandbox-setup
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: v0.14.0
+          path: baseline
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: baseline/go.mod
+          cache: false
+      - name: Build v0.14.0
+        working-directory: baseline
+        env:
+          CGO_ENABLED: '0'
+        run: |
+          mkdir -p "$RUNNER_TEMP/base"
+          for c in zero ${{ matrix.helpers }}; do
+            go build -trimpath -ldflags "-s -w -X github.com/Twigpine/zero/internal/cli.version=0.14.0" -o "$RUNNER_TEMP/base/$c${{ matrix.ext }}" "./cmd/$c"
+          done
+      - name: Run the smoke test without lean
+        run: python scripts/lean-smoke/run_smoke.py "$RUNNER_TEMP/base/zero${{ matrix.ext }}" --no-lean
