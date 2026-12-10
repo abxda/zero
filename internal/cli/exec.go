@@ -375,14 +375,15 @@ func runExec(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) in
 		mcpDeps := deps
 		if options.lean {
 			// Lean with an explicit --enabled-tools list still starts the MCP
-			// servers the user set up, but never a built-in default they did not
-			// configure: in lean mode Exa is off until `zero mcp enable exa`.
+			// servers the user set up, but a built-in default they did not
+			// configure (Exa) only when the list names one of its tools, e.g.
+			// --enabled-tools ...,mcp_exa_web_search_exa.
 			mcpDeps.resolveMCPConfig = func(root string, excludeProject bool) (config.MCPConfig, error) {
 				cfg, err := deps.resolveMCPConfig(root, excludeProject)
 				if err != nil {
 					return cfg, err
 				}
-				return withoutUnconfiguredDefaultMCPServers(cfg), nil
+				return withoutUnconfiguredDefaultMCPServers(cfg, options.enabledTools), nil
 			}
 		}
 		mcpRuntime, mcpSkip, err = registerMCPToolsForWorkspace(context.Background(), workspaceRoot, registry, mcpDeps, execMCPAutonomy(options), trustRoot, executionRunner)
@@ -1227,18 +1228,31 @@ func applyExecLean(options *execOptions) {
 }
 
 // withoutUnconfiguredDefaultMCPServers returns cfg without the built-in default
-// MCP servers the user never wrote an entry for (see config.IsUnconfiguredDefault).
-// Servers the user configured, enabled or overrode are kept. cfg is not modified.
-func withoutUnconfiguredDefaultMCPServers(cfg config.MCPConfig) config.MCPConfig {
+// MCP servers the user never wrote an entry for (see config.IsUnconfiguredDefault),
+// unless enabledTools names one of that server's tools (mcp_<server>_...): asking
+// for a tool by name is an explicit request to use its server. Servers the user
+// configured or overrode are always kept. cfg is not modified.
+func withoutUnconfiguredDefaultMCPServers(cfg config.MCPConfig, enabledTools []string) config.MCPConfig {
 	kept := make(map[string]config.MCPServerConfig, len(cfg.Servers))
 	for name, server := range cfg.Servers {
-		if config.IsUnconfiguredDefault(name, server) {
+		if config.IsUnconfiguredDefault(name, server) && !namesMCPToolOf(enabledTools, name) {
 			continue
 		}
 		kept[name] = server
 	}
 	cfg.Servers = kept
 	return cfg
+}
+
+// namesMCPToolOf reports whether any tool name belongs to the MCP server.
+func namesMCPToolOf(toolNames []string, server string) bool {
+	prefix := "mcp_" + strings.ToLower(strings.TrimSpace(server)) + "_"
+	for _, tool := range toolNames {
+		if strings.HasPrefix(strings.ToLower(strings.TrimSpace(tool)), prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 func applyExecMode(options *execOptions) error {

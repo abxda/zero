@@ -36,11 +36,26 @@ En esta rama:
 | Modo | Exa | `models.dev` (endpoint personalizado) |
 |---|---|---|
 | `zero exec --lean` | No se conecta | No se descarga |
-| `zero exec --lean --enabled-tools ...` | No se conecta, salvo que se haya activado con `zero mcp enable exa` | No se descarga |
+| `zero exec --lean --enabled-tools ...` sin herramientas de Exa | No se conecta | No se descarga |
+| `zero exec --lean --enabled-tools ...,mcp_exa_web_search_exa` | **Se conecta**: se pidió por nombre | No se descarga |
 | `zero exec` sin `--lean` | **Se conecta**, igual que el original | No se descarga |
 | Interfaz interactiva (`zero`) | **Se conecta**, igual que el original | Sin revisar |
 
-En lean se descartan los servidores MCP de fábrica que el usuario no configuró. Los que el usuario sí configuró o activó se respetan cuando pasa su propia lista en `--enabled-tools`; con la lista por defecto de lean no se arranca ningún servidor MCP, porque ninguna de sus herramientas sería visible.
+En lean se descartan los servidores MCP de fábrica que el usuario no configuró, salvo que `--enabled-tools` nombre una de sus herramientas (`mcp_<servidor>_...`). Los servidores que el usuario escribió en su configuración se respetan cuando pasa su propia lista en `--enabled-tools`. Con la lista por defecto de lean no se arranca ningún servidor MCP, porque ninguna de sus herramientas sería visible.
+
+`zero mcp enable exa` no sirve para esto: como Exa ya viene activado, el comando no escribe nada en la configuración y el servidor sigue contando como "de fábrica sin configurar".
+
+### Búsqueda web cuando se necesite
+
+La búsqueda web se activa por corrida, nombrando las herramientas de Exa:
+
+```bash
+zero exec --lean --auto high \
+  --enabled-tools read_file,write_file,edit_file,exec_command,write_stdin,view_image,mcp_exa_web_search_exa,mcp_exa_web_fetch_exa \
+  "<tarea que requiere buscar en la web>"
+```
+
+En esa corrida Zero se conecta a `mcp.exa.ai` y las consultas que redacta el modelo salen hacia Exa. La siguiente corrida sin esas herramientas vuelve a no conectarse. Probado: el modelo buscó, obtuvo resultados y respondió con la fuente.
 
 Para cortar Exa también fuera de lean, hoy hay que hacerlo por configuración, una vez por perfil:
 
@@ -56,12 +71,12 @@ Requiere Go; el propio `go` descarga el toolchain 1.26.11 que pide `go.mod`. No 
 
 ```bash
 # Linux o macOS
-go build -ldflags "-X github.com/Twigpine/zero/internal/cli.version=0.14.0-lean.3" -o zero ./cmd/zero
+go build -ldflags "-X github.com/Twigpine/zero/internal/cli.version=0.14.0-lean.4" -o zero ./cmd/zero
 ```
 
 ```powershell
 # Windows (PowerShell)
-go build -ldflags "-X github.com/Twigpine/zero/internal/cli.version=0.14.0-lean.3" -o zero.exe ./cmd/zero
+go build -ldflags "-X github.com/Twigpine/zero/internal/cli.version=0.14.0-lean.4" -o zero.exe ./cmd/zero
 go build -o zero-windows-command-runner.exe ./cmd/zero-windows-command-runner
 go build -o zero-windows-sandbox-setup.exe ./cmd/zero-windows-sandbox-setup
 ```
@@ -96,7 +111,7 @@ Suite de 6 tareas agénticas (Excel, dashboard y serie de tiempo, en Python y en
 - La rama reduce un tercio el tiempo y a la cuarta parte los tokens frente al Zero de serie.
 - La diferencia que queda con PI es de turnos: el modelo da más vueltas con Zero.
 - El tiempo de arranque hasta la primera petición bajó de 1,4 s a 0,06 s.
-- Las mediciones son de la versión `lean.2`. El cambio de `lean.3` (sección 2, lean con `--enabled-tools`) no altera la ruta medida.
+- Las mediciones son de la versión `lean.2`. Los cambios de `lean.3` y `lean.4` (sección 2, lean con `--enabled-tools`) no alteran la ruta medida.
 
 Comprobado en vivo con `--lean`: con `--auto low` se deniegan las llamadas de shell; `write_file` rechaza sobrescribir un archivo existente sin `overwrite`; `python3` sin argumentos sigue bloqueado; con la configuración de fábrica el sandbox sigue en modo `enforce`.
 
