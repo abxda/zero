@@ -150,6 +150,7 @@ func permissionToolCall(req agent.PermissionRequest) ToolCallUpdate {
 		RawInput:   rawInputBytes(args),
 	}
 	attachBrowserToolDetails(&upd, req.ToolName)
+	attachToolName(&upd, req.ToolName)
 	return upd
 }
 

@@ -277,7 +277,7 @@ func TestBrowserOpenTitlesRejectDecodedUnicodePresentationControls(t *testing.T)
 
 func TestBrowserDescriptorDoesNotClaimSimilarlyNamedMCPTools(t *testing.T) {
 	start := toolCallStart(agent.ToolCall{ID: "mcp-1", Name: "browser_plugin_open", Arguments: `{}`})
-	if len(start.Meta) != 0 {
+	if _, claimed := start.Meta[zeroBrowserMetaKey]; claimed {
 		t.Fatalf("MCP-like tool received built-in browser metadata: %#v", start.Meta)
 	}
 	encoded, err := json.Marshal(start)
@@ -580,5 +580,17 @@ func TestToolTitleTruncateHintRuneSafe(t *testing.T) {
 	runes := []rune(strings.TrimSuffix(hint, "…"))
 	if len(runes) != 60 {
 		t.Fatalf("expected exactly 60 runes before ellipsis, got %d (hint: %q)", len(runes), hint)
+	}
+}
+
+func TestToolCallsCarryTheZeroToolName(t *testing.T) {
+	start := toolCallStart(agent.ToolCall{ID: "c1", Name: "write_file", Arguments: `{"path":"a.txt"}`})
+	var name string
+	if err := json.Unmarshal(start.Meta[zeroToolNameMetaKey], &name); err != nil || name != "write_file" {
+		t.Fatalf("tool name meta = %q (%v), want write_file", name, err)
+	}
+	pending := permissionToolCall(agent.PermissionRequest{ToolCallID: "c2", ToolName: "exec_command", Args: map[string]any{"cmd": "ls"}})
+	if err := json.Unmarshal(pending.Meta[zeroToolNameMetaKey], &name); err != nil || name != "exec_command" {
+		t.Fatalf("permission tool name meta = %q (%v), want exec_command", name, err)
 	}
 }

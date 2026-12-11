@@ -52,6 +52,10 @@ type Deps struct {
 	PersistEvents func(sessionID string, inputs []sessions.AppendEventInput) error
 	Store         *sessions.Store
 	AgentInfo     Implementation
+	// Lean runs every turn with the compact prompt and the lean tool set.
+	Lean bool
+	// LeanExtraTools are tools the operator added to the lean set by name.
+	LeanExtraTools []string
 }
 
 // Workspace is the per-turn execution environment passed to the agent. ACP does
@@ -574,6 +578,7 @@ func (a *Agent) runTurn(ctx context.Context, sess *acpSession, userText string, 
 		// failure that aborts the turn drops its usage together with its history.
 		OnUsage: func(u agent.Usage) {
 			queue(usageEvent(u))
+			note.usage(u)
 		},
 		OnToolCall: func(call agent.ToolCall) {
 			queue(toolCallEvent(call))
@@ -589,6 +594,12 @@ func (a *Agent) runTurn(ctx context.Context, sess *acpSession, userText string, 
 		OnPermissionRequest: func(ctx context.Context, req agent.PermissionRequest) (agent.PermissionDecision, error) {
 			return a.requestPermission(ctx, sess.id, req)
 		},
+	}
+
+	if a.deps.Lean {
+		opts.Lean = true
+		opts.EnabledTools = append(append([]string{}, agent.LeanDefaultTools...), tools.RequestPermissionsToolName)
+		opts.EnabledTools = append(opts.EnabledTools, a.deps.LeanExtraTools...)
 	}
 
 	agentPrompt := buildPrompt(sess.snapshotHistory(), effectivePrompt)

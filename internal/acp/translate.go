@@ -85,6 +85,9 @@ func browserToolDetails(name string) (*BrowserToolDetails, bool) {
 
 const zeroBrowserMetaKey = "github.com/Twigpine/zero/browser"
 
+// zeroToolNameMetaKey carries the ZERO tool name of a tool call.
+const zeroToolNameMetaKey = "github.com/Twigpine/zero/toolName"
+
 // attachBrowserToolDetails stores ZERO's browser descriptor in ACP's reserved
 // extension channel. Keeping this in one helper prevents start, result, and
 // permission payloads from drifting onto different wire shapes.
@@ -222,7 +225,22 @@ func toolCallStart(call agent.ToolCall) ToolCallUpdate {
 		RawInput:      rawInput(call.Arguments),
 	}
 	attachBrowserToolDetails(&upd, call.Name)
+	attachToolName(&upd, call.Name)
 	return upd
+}
+
+// attachToolName records which ZERO tool a call belongs to. The title and kind
+// are for display; a client that applies its own permission rules needs the
+// exact tool.
+func attachToolName(update *ToolCallUpdate, name string) {
+	raw, err := json.Marshal(name)
+	if err != nil || name == "" {
+		return
+	}
+	if update.Meta == nil {
+		update.Meta = map[string]json.RawMessage{}
+	}
+	update.Meta[zeroToolNameMetaKey] = raw
 }
 
 // toolCallResult maps a finished ZERO tool result to a "tool_call_update".
@@ -363,6 +381,18 @@ func (n *notifier) thought(delta string) {
 	if delta != "" {
 		n.send(agentThoughtChunk(delta))
 	}
+}
+
+// usage reports one model request's token counts. It is a ZERO extension
+// notification, not a session/update, so protocol-shaped clients ignore it.
+func (n *notifier) usage(u agent.Usage) {
+	_ = n.conn.Notify(MethodZeroUsage, UsageNotification{
+		SessionID:        n.sessionID,
+		PromptTokens:     u.EffectiveInputTokens(),
+		CompletionTokens: u.EffectiveOutputTokens(),
+		TotalTokens:      u.TotalTokens(),
+		ReasoningTokens:  u.ReasoningTokens,
+	})
 }
 
 func (n *notifier) toolCall(call agent.ToolCall)       { n.send(toolCallStart(call)) }

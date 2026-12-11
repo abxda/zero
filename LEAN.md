@@ -141,6 +141,31 @@ En el original, con `"sandbox": {"enabled": false}` la interfaz en modo `ask` de
 
 Esta rama lo corrige: con el sandbox apagado decide el permiso propio de la herramienta, así que la interfaz pregunta. No relaja nada: lo que antes se denegaba siempre ahora requiere la aprobación explícita de la persona. `zero exec --auto low` sigue denegando, porque ahí no hay a quién preguntar (comprobado).
 
+### 4.3 Lean por ACP, para programas que manejan a Zero
+
+`zero acp --lean` sirve el mismo modo recortado por el protocolo ACP (JSON-RPC por
+la entrada y salida estándar), que es como una interfaz gráfica maneja al agente.
+Lo usa [RunExecAi](https://github.com/abxda/runexecai). Cuatro añadidos:
+
+- `zero acp --lean [--enabled-tools a,b]`. Con `--lean`, los servidores MCP de
+  fábrica (Exa) no se arrancan salvo que sus herramientas se pidan por nombre en
+  `--enabled-tools`. Sin esa lista, la sesión no tiene con qué salir a internet.
+- Notificación `_zero/usage` tras cada consulta al modelo, con `promptTokens`,
+  `completionTokens`, `totalTokens` y `reasoningTokens`. ACP no tiene un mensaje
+  para esto y sin él una interfaz no puede mostrar el gasto.
+- Cada `tool_call` y cada `session/request_permission` llevan en `_meta` la clave
+  `github.com/Twigpine/zero/toolName` con el nombre real de la herramienta. El
+  campo `kind` de ACP es demasiado grueso para decidir permisos: una búsqueda web
+  y una herramienta cualquiera llegan ambas como `other`.
+- Variable `ZERO_CONFIG_HOME`: carpeta de configuración en cualquier sistema. En
+  Windows y macOS no había forma de mover `config.json` fuera del perfil del
+  usuario, y una copia portable necesita llevarlo consigo.
+
+Aviso para quien lo integre: por ACP, cada búsqueda web llega al cliente como
+una petición de permiso con la consulta en `rawInput.query`. El cliente es quien
+decide; si responde «permitir» sin enseñarla, la consulta sale de la red sin que
+nadie la haya visto (sección 2).
+
 ## 5. Qué se midió
 
 Suite de 6 tareas agénticas (Excel, dashboard y serie de tiempo, en Python y en R), modelo `qwen4-35b-a3b` servido con vLLM, razonamiento por defecto del servidor, `--auto high --max-turns 25`, sandbox desactivado por configuración. Cada fila es de 5 repeticiones intercaladas salvo que se indique.

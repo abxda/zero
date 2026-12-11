@@ -26,6 +26,9 @@ const (
 	// Vendor-prefixed ZERO extensions (clients that don't support them ignore the
 	// method and degrade cleanly, per the spec's _-prefixed convention).
 	MethodZeroSetModel = "_zero/set_model"
+	// MethodZeroUsage is a notification (agent -> client) sent after every model
+	// request of a turn, so a client can show token use while the turn runs.
+	MethodZeroUsage = "_zero/usage"
 )
 
 // SessionUpdate discriminator values (the "sessionUpdate" field).
@@ -461,3 +464,14 @@ const (
 	configCategoryModel    = "model"
 	configCategoryMode     = "mode"
 )
+
+// UsageNotification is the payload of MethodZeroUsage: the token counts of one
+// model request. PromptTokens is what that request carried, so the latest one
+// tells a client how full the context window is.
+type UsageNotification struct {
+	SessionID        string `json:"sessionId"`
+	PromptTokens     int    `json:"promptTokens"`
+	CompletionTokens int    `json:"completionTokens"`
+	TotalTokens      int    `json:"totalTokens"`
+	ReasoningTokens  int    `json:"reasoningTokens,omitempty"`
+}

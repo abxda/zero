@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/Twigpine/zero/internal/acp"
 	"github.com/Twigpine/zero/internal/agent"
@@ -24,7 +25,15 @@ ZERO as a backend over JSON-RPC 2.0 on stdin/stdout. ZERO keeps your provider,
 model, and API keys (BYOK); the editor only hosts the conversation thread.
 
 Usage:
-  zero acp
+  zero acp [--lean] [--enabled-tools <ids>]
+
+Flags:
+      --lean                  Lean mode: compact prompt, small tool set, no built-in
+                              remote MCP server (also ZERO_LEAN=1)
+      --enabled-tools <ids>   With --lean: comma-separated tools to add to the lean
+                              set. Naming a tool of a built-in remote MCP server
+                              (mcp_exa_...) connects to it: what the model sends to
+                              that tool leaves this machine
 
 Not meant to be run interactively — point your editor's ACP / external-agent
 setting at "zero acp".`
@@ -36,14 +45,27 @@ var acpSignalContext = signalContext
 // for human-readable diagnostics. The session lifecycle maps onto ZERO's own
 // session store, and provider/model/keys remain owned by ZERO.
 func runACP(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) int {
-	for _, arg := range args {
-		switch arg {
-		case "-h", "--help", "help":
+	lean := execLeanRequested(execOptions{})
+	var extraTools []string
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		switch {
+		case arg == "-h" || arg == "--help" || arg == "help":
 			fmt.Fprintln(stdout, acpUsage)
 			return exitSuccess
+		case arg == "--lean":
+			lean = true
+		case arg == "--enabled-tools" && i+1 < len(args):
+			i++
+			extraTools = append(extraTools, splitToolList(args[i])...)
+		case strings.HasPrefix(arg, "--enabled-tools="):
+			extraTools = append(extraTools, splitToolList(strings.TrimPrefix(arg, "--enabled-tools="))...)
 		default:
 			return writeExecUsageError(stderr, fmt.Sprintf("unknown acp flag %q", arg))
 		}
+	}
+	if len(extraTools) > 0 && !lean {
+		return writeExecUsageError(stderr, "--enabled-tools needs --lean")
 	}
 
 	// The process's own stdin belongs exclusively to this Conn for the life of
@@ -60,8 +82,10 @@ func runACP(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) int
 		NewProvider: deps.newProvider,
 		RunAgent:    agent.Run,
 		BuildWorkspace: func(ctx context.Context, workspaceRoot string, resolved config.ResolvedConfig, mode agent.PermissionMode) (*acp.Workspace, error) {
-			return buildACPWorkspace(ctx, workspaceRoot, resolved, mode, deps)
+			return buildACPWorkspace(ctx, workspaceRoot, resolved, mode, acpWorkspaceDeps(deps, lean, extraTools))
 		},
+		Lean:                 lean,
+		LeanExtraTools:       extraTools,
 		ResolveWorkspaceRoot: acpWorkspaceRootResolver(deps),
 		Store:                deps.newSessionStore(),
 		AgentInfo:            acp.Implementation{Name: "zero", Version: version},
@@ -73,6 +97,35 @@ func runACP(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) int
 		return writeAppError(stderr, "acp: "+err.Error(), exitCrash)
 	}
 	return exitSuccess
+}
+
+// acpWorkspaceDeps returns the deps a lean ACP session builds its workspace
+// with: the same as any other, minus the built-in default MCP servers the user
+// never configured, so a lean session opens no connection the user did not ask
+// for.
+func acpWorkspaceDeps(deps appDeps, lean bool, extraTools []string) appDeps {
+	if !lean {
+		return deps
+	}
+	resolve := deps.resolveMCPConfig
+	deps.resolveMCPConfig = func(workspaceRoot string, excludeProject bool) (config.MCPConfig, error) {
+		cfg, err := resolve(workspaceRoot, excludeProject)
+		if err != nil {
+			return cfg, err
+		}
+		return withoutUnconfiguredDefaultMCPServers(cfg, extraTools), nil
+	}
+	return deps
+}
+
+func splitToolList(value string) []string {
+	var out []string
+	for _, item := range strings.Split(value, ",") {
+		if item = strings.TrimSpace(item); item != "" {
+			out = append(out, item)
+		}
+	}
+	return out
 }
 
 // buildACPWorkspace matches exec's registry construction for one ACP turn. MCP

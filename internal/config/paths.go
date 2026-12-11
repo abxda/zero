@@ -47,6 +47,13 @@ func DefaultUserConfigPath() (string, error) {
 // matching Linux and Claude Code) so a single config path works cross-platform.
 // $XDG_CONFIG_HOME still wins on macOS when set.
 func UserConfigDir() (string, error) {
+	// ZERO_CONFIG_HOME relocates the configuration on every platform, so a
+	// portable host application can keep Zero's files next to itself. Changing
+	// APPDATA or HOME instead would also move the directories of every program
+	// the agent runs.
+	if portable := strings.TrimSpace(os.Getenv("ZERO_CONFIG_HOME")); portable != "" {
+		return portable, nil
+	}
 	if runtime.GOOS == "darwin" {
 		if xdg := strings.TrimSpace(os.Getenv("XDG_CONFIG_HOME")); xdg != "" {
 			return xdg, nil
