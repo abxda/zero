@@ -301,6 +301,12 @@ type Options struct {
 	// sandbox and tool-level safeguards are enforced in code and are unaffected.
 	// False (the default) reproduces the standard prompt byte-for-byte.
 	Lean bool
+	// AskEveryAction makes every prompt-gated tool call ask through
+	// OnPermissionRequest, also when the sandbox would let it run unasked. It is
+	// for a host that keeps its own permission policy (autonomy levels, session
+	// rules, a decision log) and so has to see each write and each command. It
+	// only adds prompts: the sandbox keeps wrapping and blocking as before.
+	AskEveryAction bool
 	// DeferThreshold activates deferred MCP-tool loading: when the number of
 	// deferred-eligible visible tools is >= this value (and it is > 0), their
 	// full schemas are withheld and advertised as compact lines via tool_search.

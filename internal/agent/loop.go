@@ -2455,8 +2455,16 @@ func effectivePermission(tool tools.Tool, args map[string]any) tools.Permission 
 // interactive session was denied every time and the user was never asked. With
 // no sandbox to consult, the tool's own permission decides, as it does when no
 // engine is configured at all.
+//
+// With AskEveryAction the host wants to be asked even about what the sandbox
+// allows, so an "allow" is dropped the same way and the tool's own permission
+// decides. A sandbox "prompt" is kept: it carries the block the approval has to
+// lift. This changes who is asked, not what the sandbox enforces.
 func permissionPromptDecision(options Options, decision *sandbox.Decision) *sandbox.Decision {
 	if options.Sandbox != nil && !options.Sandbox.Enforcing() {
+		return nil
+	}
+	if options.AskEveryAction && decision != nil && decision.Action == sandbox.ActionAllow {
 		return nil
 	}
 	return decision

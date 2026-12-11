@@ -56,6 +56,9 @@ type Deps struct {
 	Lean bool
 	// LeanExtraTools are tools the operator added to the lean set by name.
 	LeanExtraTools []string
+	// AskEveryAction sends every write and every command to the client for
+	// approval, also the ones the sandbox would run unasked.
+	AskEveryAction bool
 }
 
 // Workspace is the per-turn execution environment passed to the agent. ACP does
@@ -596,6 +599,7 @@ func (a *Agent) runTurn(ctx context.Context, sess *acpSession, userText string, 
 		},
 	}
 
+	opts.AskEveryAction = a.deps.AskEveryAction
 	if a.deps.Lean {
 		opts.Lean = true
 		opts.EnabledTools = append(append([]string{}, agent.LeanDefaultTools...), tools.RequestPermissionsToolName)

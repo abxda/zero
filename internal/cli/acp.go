@@ -25,7 +25,7 @@ ZERO as a backend over JSON-RPC 2.0 on stdin/stdout. ZERO keeps your provider,
 model, and API keys (BYOK); the editor only hosts the conversation thread.
 
 Usage:
-  zero acp [--lean] [--enabled-tools <ids>]
+  zero acp [--lean] [--enabled-tools <ids>] [--always-ask]
 
 Flags:
       --lean                  Lean mode: compact prompt, small tool set, no built-in
@@ -34,6 +34,10 @@ Flags:
                               set. Naming a tool of a built-in remote MCP server
                               (mcp_exa_...) connects to it: what the model sends to
                               that tool leaves this machine
+      --always-ask            Ask the client before every file write and every
+                              command, also the ones the sandbox would run
+                              unasked. For a client that keeps its own permission
+                              policy. The sandbox still applies
 
 Not meant to be run interactively — point your editor's ACP / external-agent
 setting at "zero acp".`
@@ -47,6 +51,7 @@ var acpSignalContext = signalContext
 func runACP(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) int {
 	lean := execLeanRequested(execOptions{})
 	var extraTools []string
+	alwaysAsk := false
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		switch {
@@ -55,6 +60,8 @@ func runACP(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) int
 			return exitSuccess
 		case arg == "--lean":
 			lean = true
+		case arg == "--always-ask":
+			alwaysAsk = true
 		case arg == "--enabled-tools" && i+1 < len(args):
 			i++
 			extraTools = append(extraTools, splitToolList(args[i])...)
@@ -86,6 +93,7 @@ func runACP(args []string, stdout io.Writer, stderr io.Writer, deps appDeps) int
 		},
 		Lean:                 lean,
 		LeanExtraTools:       extraTools,
+		AskEveryAction:       alwaysAsk,
 		ResolveWorkspaceRoot: acpWorkspaceRootResolver(deps),
 		Store:                deps.newSessionStore(),
 		AgentInfo:            acp.Implementation{Name: "zero", Version: version},

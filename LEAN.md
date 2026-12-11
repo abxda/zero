@@ -145,7 +145,7 @@ Esta rama lo corrige: con el sandbox apagado decide el permiso propio de la herr
 
 `zero acp --lean` sirve el mismo modo recortado por el protocolo ACP (JSON-RPC por
 la entrada y salida estándar), que es como una interfaz gráfica maneja al agente.
-Lo usa [RunExecAi](https://github.com/abxda/runexecai). Cuatro añadidos:
+Lo usa [RunExecAi](https://github.com/abxda/runexecai). Cinco añadidos:
 
 - `zero acp --lean [--enabled-tools a,b]`. Con `--lean`, los servidores MCP de
   fábrica (Exa) no se arrancan salvo que sus herramientas se pidan por nombre en
@@ -157,6 +157,11 @@ Lo usa [RunExecAi](https://github.com/abxda/runexecai). Cuatro añadidos:
   `github.com/Twigpine/zero/toolName` con el nombre real de la herramienta. El
   campo `kind` de ACP es demasiado grueso para decidir permisos: una búsqueda web
   y una herramienta cualquiera llegan ambas como `other`.
+- `zero acp --always-ask`: toda escritura y todo comando se consultan al cliente,
+  también los que el sandbox dejaría pasar sin preguntar. Es para un cliente que
+  lleva su propia política de permisos (niveles de autonomía, reglas, historial)
+  y necesita ver cada acción. Solo añade preguntas: el sandbox sigue envolviendo
+  y bloqueando igual.
 - Variable `ZERO_CONFIG_HOME`: carpeta de configuración en cualquier sistema. En
   Windows y macOS no había forma de mover `config.json` fuera del perfil del
   usuario, y una copia portable necesita llevarlo consigo.
