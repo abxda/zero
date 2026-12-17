@@ -86,6 +86,17 @@ func runWindowsSandboxCommand(config WindowsSandboxCommandConfig, stderr io.Writ
 	// DenyRead is rejected above for both runner levels rather than launching a
 	// fully restricted narrow-SID token that cannot execute normal tools.
 	writeRestricted := len(config.PermissionProfile.FileSystem.DenyRead) == 0
+	if config.Env["ZERO_PROJECT_TEMP"] == "1" {
+		cleanup, sid, err := prepareCommandTemp(config)
+		if err != nil {
+			fmt.Fprintln(stderr, WindowsSandboxCommandRunnerName+": private temp: "+err.Error())
+			return 1
+		}
+		if sid != "" {
+			defer cleanup()
+			tokenSIDs = append(tokenSIDs, sid)
+		}
+	}
 	token, err := createWindowsRestrictedTokenForCapabilitySIDs(tokenSIDs, writeRestricted)
 	if err != nil {
 		fmt.Fprintln(stderr, WindowsSandboxCommandRunnerName+": "+err.Error())

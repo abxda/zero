@@ -250,3 +250,7 @@ En ACP, el registro de herramientas señala las invocaciones de habilidades y co
 ### Escritorio privado de lean.12
 
 El auxiliar crea un escritorio aleatorio por comando con permisos de lectura de objetos, creación de ventanas y escritura de objetos para el usuario y la capacidad. No cambia los permisos del escritorio interactivo. Si falla, no lanza el comando. TestPortableCommands en Windows de escritorio con dos copias portables confirmó que R devuelve 42 y cmd, Go y GCC arrancan. Python sigue devolviendo 0xc0000142 y Git falla al abrir /dev/null. No se confirmó la causa de BCrypt.
+
+### Temporales de lean.13
+
+Con ZERO_PROJECT_TEMP=1 y una raíz de proyecto escribible, el auxiliar crea una carpeta temporal aleatoria por comando. Una capacidad nueva permite borrar únicamente sus descendientes. Al salir se intenta quitar la carpeta vacía por su identificador abierto. No se recorre ni borra lo que deje un comando. Una raíz redirigida produce un error. Sin raíz escribible no se añade ningún permiso. TestWindowsPythonExcel requiere ZERO_EXCEL_RUNTIME con el intérprete adaptado y sus bibliotecas.
