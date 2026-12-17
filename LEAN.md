@@ -238,3 +238,7 @@ Nada de esto está hecho. Está ordenado por valor para un despliegue interno si
 7. **Ponerse al día con el original.** La rama parte de `v0.14.0`; la rama `main` del original ya tiene commits posteriores.
 8. **Publicar releases a mano.** Los paquetes del release se compilan y suben a mano (sección 3.1). El flujo `release-artifacts` del original no se usa: se dispara con etiquetas `v*` y por eso las etiquetas de este fork no llevan `v`.
 9. **Las tres pruebas que ya fallaban** en `v0.14.0` (sección 5) siguen sin arreglar.
+
+### 0.14.0-lean.10 en pruebas
+
+ACP emite github.com/Twigpine/zero/execution en tool_call_update cuando se confirma el arranque. Una llamada anunciada o autorizada por sí sola no basta. El valor es outside, files o files-network según el envoltorio y su política. El cliente debe contrastarlo con su prueba de red. Windows usa un evento privado que el auxiliar señala tras CreateProcessAsUser. En sistemas sin señal del auxiliar se omite el dato cuando hay envoltorio. El fin de la llamada puede preceder al fin de un proceso largo.

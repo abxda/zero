@@ -583,6 +583,11 @@ func (a *Agent) runTurn(ctx context.Context, sess *acpSession, userText string, 
 			queue(usageEvent(u))
 			note.usage(u)
 		},
+		OnExecution: func(id, level string) {
+			u := ToolCallUpdate{SessionUpdate: UpdateToolCallUpdate, ToolCallID: id, Status: ToolStatusInProgress}
+			attachExecution(&u, level)
+			note.send(u)
+		},
 		OnToolCall: func(call agent.ToolCall) {
 			queue(toolCallEvent(call))
 			note.toolCall(call)

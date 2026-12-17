@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"syscall"
 	"unsafe"
@@ -55,6 +56,13 @@ func runWindowsCommandAsUser(token windows.Token, config WindowsSandboxCommandCo
 	startup.StdInput = stdin
 	startup.StdOutput = stdout
 	startup.StdErr = stderr
+	var event windows.Handle
+	if n, err := strconv.ParseUint(os.Getenv("ZERO_STARTED_EVENT"), 10, 64); err == nil && n != 0 {
+		h := windows.Handle(n)
+		if windows.SetHandleInformation(h, windows.HANDLE_FLAG_INHERIT, 0) == nil {
+			event = h
+		}
+	}
 	var process windows.ProcessInformation
 	envPtr := &envBlock[0]
 	if err := windows.CreateProcessAsUser(
@@ -71,6 +79,10 @@ func runWindowsCommandAsUser(token windows.Token, config WindowsSandboxCommandCo
 		&process,
 	); err != nil {
 		return 1, fmt.Errorf("CreateProcessAsUser: %w", err)
+	}
+	if event != 0 {
+		_ = windows.SetEvent(event)
+		windows.CloseHandle(event)
 	}
 	defer windows.CloseHandle(process.Process)
 	defer windows.CloseHandle(process.Thread)

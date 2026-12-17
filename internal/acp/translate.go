@@ -243,6 +243,14 @@ func attachToolName(update *ToolCallUpdate, name string) {
 	update.Meta[zeroToolNameMetaKey] = raw
 }
 
+func attachExecution(u *ToolCallUpdate, level string) {
+	if level == "" {
+		return
+	}
+	attachToolName(u, "exec_command")
+	u.Meta["github.com/Twigpine/zero/execution"], _ = json.Marshal(level)
+}
+
 // toolCallResult maps a finished ZERO tool result to a "tool_call_update".
 func toolCallResult(result agent.ToolResult) ToolCallUpdate {
 	status := ToolStatusCompleted
@@ -259,6 +267,9 @@ func toolCallResult(result agent.ToolResult) ToolCallUpdate {
 	}
 	if locs := toolResultLocations(result); len(locs) > 0 {
 		upd.Locations = locs
+	}
+	if result.Name == "exec_command" {
+		attachExecution(&upd, result.Meta["execution_started"])
 	}
 	attachBrowserToolDetails(&upd, result.Name)
 	return upd

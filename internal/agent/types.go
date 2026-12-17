@@ -397,6 +397,7 @@ type Options struct {
 	DisabledTools []string
 	OnText        func(string)
 	OnReasoning   func(string)
+	OnExecution   func(id, level string)
 	OnToolCall    func(ToolCall)
 	// OnToolCallStart / OnToolCallDelta stream a tool call's arguments LIVE as the
 	// model generates them — OnToolCallStart on open (id, tool name), then

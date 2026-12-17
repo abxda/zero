@@ -27,6 +27,7 @@ type RegistrySnapshot struct {
 }
 
 type RunOptions struct {
+	OnExecution       func(id, level string)
 	PermissionGranted bool
 	PermissionMode    string
 	Autonomy          string

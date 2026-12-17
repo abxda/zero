@@ -48,6 +48,7 @@ type ProcessManager struct {
 }
 
 type ProcessStart struct {
+	AfterStart  func()
 	Prepared    PreparedCommand
 	Request     Request
 	CommandText string
@@ -144,6 +145,9 @@ func (manager *ProcessManager) Start(ctx context.Context, input ProcessStart, wa
 			input.Prepared.Cleanup()
 		}
 		return ProcessResult{}, err
+	}
+	if input.AfterStart != nil {
+		input.AfterStart()
 	}
 	if tty {
 		request.Mode = ModeInteractive

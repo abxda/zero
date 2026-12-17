@@ -127,7 +127,7 @@ func (tool execCommandTool) RunWithSandbox(ctx context.Context, args map[string]
 }
 
 func (tool execCommandTool) RunWithOptions(ctx context.Context, args map[string]any, options RunOptions) Result {
-	return tool.run(ctx, args, options.Sandbox, false)
+	return tool.run(ctx, args, options.Sandbox, false, options)
 }
 
 func (tool execCommandTool) ExecSessions() []ExecSessionSnapshot {
@@ -154,7 +154,7 @@ func (tool execCommandTool) ResizeExecSession(id int, cols, rows int) error {
 	return tool.manager.ResizeInput(id, cols, rows)
 }
 
-func (tool execCommandTool) run(ctx context.Context, args map[string]any, engine *zeroSandbox.Engine, directBudget bool) Result {
+func (tool execCommandTool) run(ctx context.Context, args map[string]any, engine *zeroSandbox.Engine, directBudget bool, observers ...RunOptions) Result {
 	commandText, err := execCommandArg(args)
 	if err != nil {
 		return errorResult("Error: Invalid arguments for exec_command: " + err.Error())
@@ -216,7 +216,27 @@ func (tool execCommandTool) run(ctx context.Context, args map[string]any, engine
 	meta := map[string]string{}
 	addSandboxMeta(meta, plan)
 	monitor := zeroSandbox.StartDenialMonitor(context.Background(), plan.MonitorTag)
+	var started func()
+	if len(observers) > 0 && observers[0].OnExecution != nil {
+		opt := observers[0]
+		confirm, closeSignal := executionSignal(command, plan)
+		defer closeSignal()
+		started = func() {
+			if confirm() {
+				level := "outside"
+				if plan.Wrapped {
+					level = "files"
+					if plan.EnforcementLevel == zeroSandbox.EnforcementNative && plan.PermissionProfile.Network.Mode == zeroSandbox.NetworkDeny {
+						level = "files-network"
+					}
+				}
+				meta["execution_started"] = level
+				opt.OnExecution(opt.ToolCallID, level)
+			}
+		}
+	}
 	processResult, err := tool.manager.Start(ctx, execution.ProcessStart{
+		AfterStart: started,
 		Prepared: execution.PreparedCommand{
 			Command:     command,
 			Enforcement: executionEnforcement(plan),
