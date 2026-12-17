@@ -270,6 +270,9 @@ func toolCallResult(result agent.ToolResult) ToolCallUpdate {
 	}
 	if result.Name == "exec_command" {
 		attachExecution(&upd, result.Meta["execution_started"])
+		if code := result.Meta["exit_code"]; code != "" && result.Meta["execution_started"] != "" {
+			upd.Meta["github.com/Twigpine/zero/exitCode"], _ = json.Marshal(code)
+		}
 	}
 	attachBrowserToolDetails(&upd, result.Name)
 	return upd

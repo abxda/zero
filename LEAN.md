@@ -242,3 +242,7 @@ Nada de esto está hecho. Está ordenado por valor para un despliegue interno si
 ### 0.14.0-lean.10 en pruebas
 
 ACP emite github.com/Twigpine/zero/execution en tool_call_update cuando se confirma el arranque. Una llamada anunciada o autorizada por sí sola no basta. El valor es outside, files o files-network según el envoltorio y su política. El cliente debe contrastarlo con su prueba de red. Windows usa un evento privado que el auxiliar señala tras CreateProcessAsUser. En sistemas sin señal del auxiliar se omite el dato cuando hay envoltorio. El fin de la llamada puede preceder al fin de un proceso largo.
+
+### Extensión de actividad para lean.11
+
+En ACP, el registro de herramientas señala las invocaciones de habilidades y conexiones después de la barrera de permisos. La notificación _zero/toolSizes da el tamaño en bytes del esquema registrado, sin argumentos ni resultados. En Linux con Bubblewrap, --info-fd permite recibir el identificador del proceso hijo por una tubería privada. Si no hay señal no se infiere que la llamada haya arrancado.

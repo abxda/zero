@@ -1586,6 +1586,7 @@ func executeToolCall(ctx context.Context, registry *tools.Registry, call ToolCal
 	}
 
 	result := registry.RunWithOptions(ctx, call.Name, args, tools.RunOptions{
+		OnInvocation:      options.OnInvocation,
 		OnExecution:       options.OnExecution,
 		PermissionGranted: permissionGranted,
 		PermissionMode:    string(permissionMode),

@@ -583,6 +583,12 @@ func (a *Agent) runTurn(ctx context.Context, sess *acpSession, userText string, 
 			queue(usageEvent(u))
 			note.usage(u)
 		},
+		OnInvocation: func(id, name string) {
+			u := ToolCallUpdate{SessionUpdate: UpdateToolCallUpdate, ToolCallID: id, Status: ToolStatusInProgress}
+			attachToolName(&u, name)
+			u.Meta["github.com/Twigpine/zero/invoked"] = json.RawMessage("true")
+			note.send(u)
+		},
 		OnExecution: func(id, level string) {
 			u := ToolCallUpdate{SessionUpdate: UpdateToolCallUpdate, ToolCallID: id, Status: ToolStatusInProgress}
 			attachExecution(&u, level)
@@ -609,6 +615,24 @@ func (a *Agent) runTurn(ctx context.Context, sess *acpSession, userText string, 
 		opts.Lean = true
 		opts.EnabledTools = append(append([]string{}, agent.LeanDefaultTools...), tools.RequestPermissionsToolName)
 		opts.EnabledTools = append(opts.EnabledTools, a.deps.LeanExtraTools...)
+		// Report registered schema sizes only. Configuration is not a tool call.
+		if a.deps.AskEveryAction && len(a.deps.LeanExtraTools) > 0 && registry != nil {
+			sizes := map[string]int{}
+			for _, name := range a.deps.LeanExtraTools {
+				if !strings.HasPrefix(name, "mcp_") {
+					continue
+				}
+				if tool, ok := registry.Get(name); ok {
+					raw, err := json.Marshal(map[string]any{"type": "function", "function": map[string]any{"name": name, "description": tool.Description(), "parameters": tool.Parameters()}})
+					if err == nil {
+						sizes[name] = len(raw)
+					}
+				}
+			}
+			if len(sizes) > 0 {
+				_ = a.conn.Notify("_zero/toolSizes", map[string]any{"sessionId": sess.id, "bytes": sizes})
+			}
+		}
 	}
 
 	agentPrompt := buildPrompt(sess.snapshotHistory(), effectivePrompt)

@@ -27,6 +27,7 @@ type RegistrySnapshot struct {
 }
 
 type RunOptions struct {
+	OnInvocation      func(id, name string)
 	OnExecution       func(id, level string)
 	PermissionGranted bool
 	PermissionMode    string
@@ -276,6 +277,9 @@ func (registry *Registry) RunWithOptions(ctx context.Context, name string, args 
 	// passes through executedToolResult. See its comment: the refusal marker is a
 	// claim about the registry, and a result that came back from the tool is proof
 	// the opposite happened.
+	if options.OnInvocation != nil && (name == "skill" || strings.HasPrefix(name, "mcp_")) {
+		options.OnInvocation(options.ToolCallID, name)
+	}
 	if optioned, ok := tool.(optionsAwareTool); ok {
 		res := executedToolResult(optioned.RunWithOptions(ctx, args, options))
 		if res.SandboxDecision == nil {

@@ -46,6 +46,10 @@ func RunLinuxSandboxHelper(args []string, stderr io.Writer) int {
 		fmt.Fprintln(stderr, LinuxSandboxHelperName+": "+err.Error())
 		return 125
 	}
+	if os.Getenv("ZERO_BWRAP_INFO_FD") == "3" {
+		os.Unsetenv("ZERO_BWRAP_INFO_FD")
+		bwrapPlan.Args = append([]string{"--info-fd", "3"}, bwrapPlan.Args...)
+	}
 	bwrapPath, err := findBubblewrapExecutable()
 	if err != nil {
 		fmt.Fprintln(stderr, LinuxSandboxHelperName+": bubblewrap is not available: "+err.Error())

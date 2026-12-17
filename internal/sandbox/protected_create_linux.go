@@ -64,6 +64,14 @@ func runLinuxSandboxWithProtectedCreateMonitor(bwrapPath string, plan linuxSandb
 	}
 
 	command := exec.Command(bwrapPath, plan.Args...)
+	if len(plan.Args) > 1 && plan.Args[0] == "--info-fd" && plan.Args[1] == "3" {
+		info := os.NewFile(3, "bubblewrap-info")
+		if info == nil {
+			return 125
+		}
+		defer info.Close()
+		command.ExtraFiles = []*os.File{info}
+	}
 	command.Stdin = os.Stdin
 	command.Stdout = os.Stdout
 	command.Stderr = safeStderr
