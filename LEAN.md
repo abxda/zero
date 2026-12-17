@@ -195,6 +195,14 @@ Pruebas: pasan las suites de `agent`, `sandbox`, `tools`, `config`, `providermod
 - `internal/cli`: `TestRunDoctorFormatsRedactedProviderDiagnostics` y `TestRunDoctorConnectivityProbesProvider`.
 - `internal/tui`: `TestRelativeAgeFormatsLastActivity` (depende de la fecha del día).
 
+### Pruebas de escritorio para 0.14.0-lean.9
+
+En Windows de escritorio, PowerShell 5.1 falló al iniciar CLR (80070005). No se confirmó la causa del error de BCrypt de PowerShell 7. Con ZERO_WINDOWS_SHELL=cmd y temporales dentro de la carpeta de trabajo, cmd arranca. El proceso de prueba pudo escribir dentro, recibió una denegación fuera y pudo abrir una conexión a 127.0.0.1.
+
+El gestor valida la identidad de red del marcador y el auxiliar aplica las listas de acceso de cada proyecto por separado. El modo estricto sigue exigiendo preparación válida. No se probaron filtros elevados en este equipo. Para compartir el marcador, la preparación y los comandos deben usar el mismo ZERO_WINDOWS_SANDBOX_HOME.
+
+Se quitó el SID de inicio de sesión de la lista restringida y se usó una capacidad para los objetos creados con la lista predeterminada. MSYS fija permisos explícitos, por lo que esa lista no resuelve su problema. Con ZERO_TEST_RUNTIME y ZERO_WINDOWS_COMMAND_RUNNER_EXE, TestPortableCommands comprobó que arrancan cmd, Go y GCC. Python, R y Git terminaron con 0xc0000142. Con la lista anterior R sí arrancaba y Git fallaba al abrir /dev/null. Esta rama sigue en pruebas.
+
 ### 5.1 Prueba del release en Linux y Windows
 
 `scripts/lean-smoke/` ejecuta un binario de punta a punta contra un modelo simulado en `127.0.0.1`: configura el proveedor, corre `zero exec --lean`, crea un archivo con `write_file`, ejecuta un `echo` por la shell del sistema y revisa el tamaño del prompt y la lista de herramientas enviados. No necesita modelo ni red. El flujo `lean-smoke` descarga el release, verifica la suma y corre esa prueba en `ubuntu-latest` y `windows-latest`; además compila `v0.14.0` sin modificar y le pasa la misma prueba, para distinguir lo que cambió esta rama de lo que ya hacía el original.
@@ -223,7 +231,7 @@ Nada de esto está hecho. Está ordenado por valor para un despliegue interno si
 
    Varias solo necesitan invertir la expectativa; las que prueban el arranque diferido necesitan un servidor de fábrica activado de prueba. Hay que decidir además qué pasa con quien ya tenía Exa en uso sin haberlo configurado.
 2. **Textos de la interfaz en inglés.** La barra y `/tokens` usan palabras sencillas (*context*, *session*), pero la interfaz no tiene traducción; para usuarios no expertos de habla hispana convendría una. También queda la opción "no volver a preguntar" por archivo, que obliga a aprobar cada archivo nuevo; y compactar los esquemas de `request_permissions` y `ask_user`, que suman unos 1 000 tokens.
-3. **Sandbox de Windows: la shell no funciona con él activo.** Medido en un Windows real (sección 5.1): con el sandbox de fábrica, las herramientas de archivos funcionan pero todo comando de shell falla, igual que en `v0.14.0` sin modificar. Con `"sandbox": {"enabled": false}` funciona todo. Falta averiguar la causa (PowerShell 7 no arranca bajo el token restringido; tras `zero sandbox setup` el auxiliar dice que la preparación está desactualizada) y probar en un Windows de escritorio, que suele traer solo PowerShell 5.1. La interfaz interactiva tampoco se ha manejado en Windows.
+3. **Windows.** Consulta las limitaciones de la prueba de escritorio de lean.9.
 4. **Sandbox activo sin medir.** En un Ubuntu de GitHub Actions el sandbox de fábrica (`bwrap`) sí deja correr la shell (sección 5.1), así que funciona donde el sistema lo permite; lo que falta es medir tiempos con él. Las mediciones se hicieron con el sandbox desactivado porque en la máquina de pruebas `bwrap` no puede crear espacios de nombres (restricción de AppArmor en Ubuntu). Falta medir lean con el sandbox funcionando.
 5. **Por qué Zero necesita más turnos que PI.** 8,1 contra 6,8 por tarea. Candidatos sin confirmar: el formato de salida de `exec_command`, el texto de las herramientas de archivos, y que el modelo reescribe scripts que ya funcionaban (una tarea agotó así los 25 turnos con el entregable ya correcto).
 6. **Esfuerzo de razonamiento y tope de turnos.** No se exploraron; se dejaron fijos para comparar en igualdad.

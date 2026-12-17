@@ -5,6 +5,7 @@ package sandbox
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"syscall"
@@ -96,6 +97,9 @@ func windowsCommandLine(args []string) (string, error) {
 	// command text) reaching cmd.exe raw, not escaped like a normal argv
 	// element: see WindowsShellCommandLine for why. Every other command this
 	// runner might launch is escaped normally below.
+	if len(args) == 4 && filepath.IsAbs(args[0]) && strings.EqualFold(filepath.Base(args[0]), "cmd.exe") && args[1] == "/d" && args[2] == "/c" {
+		return syscall.EscapeArg(args[0]) + " /d /c " + args[3], nil
+	}
 	if commandLine, ok := windowsShellCommandLineFromArgs(args); ok {
 		return commandLine, nil
 	}

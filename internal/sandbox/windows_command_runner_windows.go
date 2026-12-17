@@ -19,10 +19,12 @@ func runWindowsSandboxCommand(config WindowsSandboxCommandConfig, stderr io.Writ
 	}
 	switch config.SandboxLevel {
 	case WindowsSandboxLevelRestrictedToken:
-		if err := ValidateWindowsSandboxSetupMarker(WindowsSandboxSetupConfigFromCommand(config)); err != nil {
+		if err := validateWindowsMarker(WindowsSandboxSetupConfigFromCommand(config), false); err != nil {
 			fmt.Fprintln(stderr, WindowsSandboxCommandRunnerName+": "+err.Error())
 			return 1
 		}
+		// Network setup is shared. Apply this workspace's own narrow ACLs.
+		fallthrough
 	case WindowsSandboxLevelUnelevated:
 		if err := ensureWindowsUnelevatedSetup(config); err != nil {
 			fmt.Fprintln(stderr, WindowsSandboxCommandRunnerName+": "+err.Error())
@@ -68,7 +70,7 @@ func runWindowsSandboxCommand(config WindowsSandboxCommandConfig, stderr io.Writ
 	// granting only the user, Administrators, and SYSTEM (msys2-runtime
 	// sigproc.cc sigproc_init -> sec_user_nih -> __sec_user), and a
 	// WRITE_RESTRICTED write check must ALSO match one of the token's
-	// restricted SIDs (logon SID, Everyone, capability SIDs). None of the
+	// restricted SIDs (capability SIDs). None of the
 	// granted SIDs can be added to the restricted list without collapsing the
 	// write jail (each has write access nearly everywhere), so MSYS startup
 	// dies with "couldn't create signal pipe" or "CreateFileMapping <SID>.1",

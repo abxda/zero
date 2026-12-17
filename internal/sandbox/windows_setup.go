@@ -180,6 +180,12 @@ func BuildWindowsSandboxSetupMarker(config WindowsSandboxSetupConfig) (WindowsSa
 	if err != nil {
 		return WindowsSandboxSetupMarker{}, err
 	}
+	marker, err := windowsNetworkMarker(config)
+	marker.ACLPlanHash, marker.ACLPlanEntries = hash, len(plan.Entries)
+	return marker, err
+}
+
+func windowsNetworkMarker(config WindowsSandboxSetupConfig) (WindowsSandboxSetupMarker, error) {
 	// Fingerprint the mode-INDEPENDENT network infrastructure (block filters
 	// scoped to the offline-marker SID), NOT the per-command network mode, so the
 	// marker validates for both allow and deny commands against this one setup.
@@ -197,8 +203,6 @@ func BuildWindowsSandboxSetupMarker(config WindowsSandboxSetupConfig) (WindowsSa
 	}
 	return WindowsSandboxSetupMarker{
 		SchemaVersion:    windowsSandboxSetupMarkerSchemaVersion,
-		ACLPlanHash:      hash,
-		ACLPlanEntries:   len(plan.Entries),
 		NetworkInfraHash: infraHash,
 		OfflineFilterSID: offlineSID,
 		NetworkFilters:   len(infraPlan.Filters),
@@ -240,7 +244,15 @@ func WriteWindowsSandboxSetupMarker(config WindowsSandboxSetupConfig) (WindowsSa
 }
 
 func ValidateWindowsSandboxSetupMarker(config WindowsSandboxSetupConfig) error {
-	expected, err := BuildWindowsSandboxSetupMarker(config)
+	return validateWindowsMarker(config, true)
+}
+
+func validateWindowsMarker(config WindowsSandboxSetupConfig, checkACL bool) error {
+	build := windowsNetworkMarker
+	if checkACL {
+		build = BuildWindowsSandboxSetupMarker
+	}
+	expected, err := build(config)
 	if err != nil {
 		return err
 	}
@@ -259,7 +271,7 @@ func ValidateWindowsSandboxSetupMarker(config WindowsSandboxSetupConfig) error {
 	if actual.SchemaVersion != expected.SchemaVersion {
 		return fmt.Errorf("windows sandbox setup is out of date: schema %d, want %d", actual.SchemaVersion, expected.SchemaVersion)
 	}
-	if actual.ACLPlanHash != expected.ACLPlanHash || actual.ACLPlanEntries != expected.ACLPlanEntries {
+	if checkACL && (actual.ACLPlanHash != expected.ACLPlanHash || actual.ACLPlanEntries != expected.ACLPlanEntries) {
 		return errors.New("windows sandbox setup is out of date: permission roots or deny lists changed")
 	}
 	// Mode-agnostic: validate the provisioned infrastructure, never the

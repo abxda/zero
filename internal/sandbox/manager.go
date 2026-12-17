@@ -28,7 +28,7 @@ const windowsUnelevatedDowngradeReason = "Windows sandbox running unelevated —
 	"isolation still relies on per-command approval. Run `zero sandbox setup` from an elevated (Administrator) terminal for OS-level network enforcement."
 
 // windowsSandboxInitialized reports whether the per-host Windows sandbox setup
-// marker exists. A missing marker is the common fresh-install state, so the
+// marker matches the network identity. A missing marker is the common fresh-install state, so the
 // caller degrades rather than bricking the command. Indirected through a var so
 // tests can drive both the initialized and not-initialized paths.
 var windowsSandboxInitialized = func() bool {
@@ -37,7 +37,7 @@ var windowsSandboxInitialized = func() bool {
 		return false
 	}
 	_, statErr := os.Stat(WindowsSandboxSetupMarkerPath(home))
-	return statErr == nil
+	return statErr == nil && validateWindowsMarker(WindowsSandboxSetupConfig{SandboxHome: home}, false) == nil
 }
 
 type SandboxPreference string

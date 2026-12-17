@@ -16,7 +16,6 @@ const (
 	windowsDisableMaxPrivilege = 0x01
 	windowsLUAToken            = 0x04
 	windowsWriteRestricted     = 0x08
-	windowsGroupLogonID        = 0xC0000000
 )
 
 var procCreateRestrictedToken = windows.NewLazySystemDLL("advapi32.dll").NewProc("CreateRestrictedToken")
@@ -84,60 +83,13 @@ func createWindowsRestrictedTokenForCapabilitySIDs(capabilitySIDStrings []string
 }
 
 func createWindowsRestrictedTokenFromBase(base windows.Token, capabilitySIDs []windowsLocalSID, writeRestricted bool) (windows.Token, error) {
-	logonSID, err := copyWindowsLogonSID(base)
-	if err != nil {
-		return 0, err
+	if len(capabilitySIDs) == 0 {
+		return 0, errors.New("missing capability")
 	}
-	entries := make([]windows.SIDAndAttributes, 0, len(capabilitySIDs)+2)
+	entries := make([]windows.SIDAndAttributes, 0, len(capabilitySIDs))
 	for _, sid := range capabilitySIDs {
 		entries = append(entries, windows.SIDAndAttributes{Sid: sid.sid})
 	}
-	entries = append(entries, windows.SIDAndAttributes{Sid: sidFromBytes(logonSID)})
-
-	// The World SID (S-1-1-0, Everyone) is added ONLY to the token that does not
-	// carry WRITE_RESTRICTED, and putting it back unconditionally would reopen a
-	// write-jail bypass.
-	//
-	// A restricted SID is a key to every object whose DACL names it. That is why
-	// the runner refuses to add the user SID, Administrators or SYSTEM — "each
-	// has write access nearly everywhere". Everyone is the broadest of the lot:
-	// every principal carries it, so under WRITE_RESTRICTED the second
-	// (restricted-SID) check passes for free on any path whose DACL grants
-	// Everyone write, and confinement falls back to the ordinary user's own
-	// permissions — the exact boundary this token exists to be stricter than. It
-	// needs no privilege, no symlink and no race: an Everyone-writable directory
-	// is enough, and share roots opened with Everyone:F and loose installer ACLs
-	// supply them. It was present from the original sandbox baseline,
-	// uncommented, and under WRITE_RESTRICTED nothing depends on it, because that
-	// flag already exempts reads from the restricted-SID check.
-	//
-	// Without the flag it IS load-bearing and cannot simply be dropped. The
-	// restricted-SID check then applies to READS too, and default Windows DACLs
-	// grant BUILTIN\Users rather than anything in this list, so a token without
-	// Everyone cannot open cmd.exe — the process dies at launch with
-	// STATUS_ACCESS_DENIED (0xC0000022) before it runs anything. That path is
-	// only taken when the profile configures DenyRead, which is already the
-	// posture that trades capability for read-deny enforcement (#612).
-	//
-	// So the bypass survives for DenyRead profiles, deliberately and narrowly,
-	// rather than being traded for a sandbox that cannot start a command. Closing
-	// it there needs a different mechanism (a read-side grant that is not a
-	// universal group), tracked separately.
-	//
-	// The logon SID above stays in both modes: it is this token's own rather than
-	// a broad group, and broadenWindowsRestrictedTokenDefaultDacl depends on it so
-	// the process can use pipes and events it creates for itself.
-	//
-	// Anything added here needs the same scrutiny — Authenticated Users, Users,
-	// INTERACTIVE and BATCH would each produce this bypass on a DACL naming them.
-	if !writeRestricted {
-		worldSID, err := windows.CreateWellKnownSid(windows.WinWorldSid)
-		if err != nil {
-			return 0, fmt.Errorf("create world SID: %w", err)
-		}
-		entries = append(entries, windows.SIDAndAttributes{Sid: worldSID})
-	}
-
 	// WRITE_RESTRICTED scopes the restricted-SID check to write-type accesses:
 	// reads use only the normal token identity, so the sandboxed process can
 	// open executables, DLLs, and per-user config the user can read, while
@@ -168,7 +120,7 @@ func createWindowsRestrictedTokenFromBase(base windows.Token, capabilitySIDs []w
 		uintptr(unsafe.Pointer(&entries[0])),
 		uintptr(unsafe.Pointer(&restricted)),
 	)
-	runtime.KeepAlive(logonSID)
+
 	runtime.KeepAlive(entries)
 	runtime.KeepAlive(capabilitySIDs)
 	if result == 0 {
@@ -181,45 +133,16 @@ func createWindowsRestrictedTokenFromBase(base windows.Token, capabilitySIDs []w
 		_ = restricted.Close()
 		return 0, err
 	}
-	if err := broadenWindowsRestrictedTokenDefaultDacl(restricted, sidFromBytes(logonSID)); err != nil {
+	if err := broadenWindowsRestrictedTokenDefaultDacl(restricted, capabilitySIDs[0].sid); err != nil {
 		_ = restricted.Close()
 		return 0, err
 	}
-	runtime.KeepAlive(logonSID)
+
 	return restricted, nil
 }
 
-// broadenWindowsRestrictedTokenDefaultDacl adds the token's own logon SID to
-// its default DACL (the DACL applied to any kernel object the token's process
-// creates WITHOUT an explicit security descriptor, e.g. anonymous pipes,
-// events, mutexes).
-//
-// A WRITE_RESTRICTED token requires a WRITE-type access check to match BOTH
-// the normal enabled-SID grant AND a SEPARATE grant to one of the token's
-// restricted SIDs. CreateRestrictedToken does not touch the default DACL it
-// inherits from the base token, so newly created objects only carry ACEs for
-// the base token's normal identity (owner, SYSTEM, Administrators) — none of
-// which are in the restricted-SID list — so the second check fails. This
-// breaks anything that creates a pipe/handle for itself with default
-// security, which is exactly what any tool using a language runtime's
-// "spawn a subprocess and capture its output" primitive does (Go's os/exec,
-// and by extension `gh`, and many other CLI tools that shell out
-// internally): CreatePipe() succeeds, but the creating process's own token
-// then fails to actually read/write the handle it just made.
-//
-// The logon SID is already unconditionally present in this token's
-// restricted-SID list (see createWindowsRestrictedTokenFromBase), so adding
-// it here — and ONLY it — to the default DACL is the minimal change that
-// satisfies the WRITE_RESTRICTED extra check for self-created objects. It
-// does not touch file-system access: NTFS write-jailing is enforced by the
-// explicit ACL grants applied to workspace paths (windows_acl.go), which are
-// created WITH an explicit security descriptor and never consult the token's
-// default DACL. The exposure is bounded to the same logon session (other
-// processes running as the same signed-in user could, in principle, open a
-// NAMED kernel object the sandboxed process creates with default security;
-// anonymous pipes — the actual object type this fixes — have no name and are
-// only reachable via an inherited handle, so this is a no-op for them).
-func broadenWindowsRestrictedTokenDefaultDacl(token windows.Token, logonSID *windows.SID) error {
+// Use a narrow capability for self-created pipes and events, never a session-wide SID.
+func broadenWindowsRestrictedTokenDefaultDacl(token windows.Token, capability *windows.SID) error {
 	oldDacl, oldDaclBuf, err := windowsTokenDefaultDacl(token)
 	if err != nil {
 		return fmt.Errorf("read token default DACL: %w", err)
@@ -236,7 +159,7 @@ func broadenWindowsRestrictedTokenDefaultDacl(token windows.Token, logonSID *win
 			MultipleTrusteeOperation: windows.NO_MULTIPLE_TRUSTEE,
 			TrusteeForm:              windows.TRUSTEE_IS_SID,
 			TrusteeType:              windows.TRUSTEE_IS_USER,
-			TrusteeValue:             windows.TrusteeValueFromSID(logonSID),
+			TrusteeValue:             windows.TrusteeValueFromSID(capability),
 		},
 	}}
 	newDacl, err := setEntriesInACL(access, oldDacl)
@@ -312,58 +235,6 @@ func setEntriesInACL(entries []windows.EXPLICIT_ACCESS, oldACL *windows.ACL) (*w
 		return nil, fmt.Errorf("SetEntriesInAclW: %w", syscall.Errno(ret))
 	}
 	return newACL, nil
-}
-
-func copyWindowsLogonSID(token windows.Token) ([]byte, error) {
-	groups, err := token.GetTokenGroups()
-	if err == nil {
-		if sid := logonSIDFromGroups(groups); sid != nil {
-			copied, copyErr := copyWindowsSID(sid)
-			runtime.KeepAlive(groups)
-			return copied, copyErr
-		}
-	}
-	linked, linkedErr := token.GetLinkedToken()
-	if linkedErr == nil {
-		defer linked.Close()
-		groups, err = linked.GetTokenGroups()
-		if err == nil {
-			if sid := logonSIDFromGroups(groups); sid != nil {
-				copied, copyErr := copyWindowsSID(sid)
-				runtime.KeepAlive(groups)
-				return copied, copyErr
-			}
-		}
-	}
-	if err != nil {
-		return nil, fmt.Errorf("read token groups: %w", err)
-	}
-	return nil, errors.New("logon SID not present on token")
-}
-
-func logonSIDFromGroups(groups *windows.Tokengroups) *windows.SID {
-	for _, group := range groups.AllGroups() {
-		if group.Attributes&windowsGroupLogonID == windowsGroupLogonID {
-			return group.Sid
-		}
-	}
-	return nil
-}
-
-func copyWindowsSID(sid *windows.SID) ([]byte, error) {
-	length := windows.GetLengthSid(sid)
-	if length == 0 {
-		return nil, errors.New("invalid SID length")
-	}
-	out := make([]byte, length)
-	if err := windows.CopySid(length, sidFromBytes(out), sid); err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func sidFromBytes(value []byte) *windows.SID {
-	return (*windows.SID)(unsafe.Pointer(&value[0]))
 }
 
 func enableWindowsTokenPrivilege(token windows.Token, name string) error {

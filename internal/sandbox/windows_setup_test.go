@@ -117,6 +117,12 @@ func TestWindowsSandboxSetupMarkerRefreshesWhenProfileChanges(t *testing.T) {
 
 	changed := config
 	changed.PermissionProfile.FileSystem.DenyRead = []string{`C:\workspace\other-secret`}
+	if err := validateWindowsMarker(changed, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := validateWindowsMarker(WindowsSandboxSetupConfig{SandboxHome: config.SandboxHome}, false); err != nil {
+		t.Fatal(err)
+	}
 	err := ValidateWindowsSandboxSetupMarker(changed)
 	if err == nil || !strings.Contains(err.Error(), "out of date") {
 		t.Fatalf("ValidateWindowsSandboxSetupMarker changed error = %v, want out of date", err)

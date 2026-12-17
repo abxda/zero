@@ -98,6 +98,10 @@ func detectShellRuntimeWithLookup(goos string, lookPath func(string) (string, er
 
 func detectShellRuntimeWithProbe(goos string, lookPath func(string) (string, error), getenv func(string) string, usable func(string) bool) shellRuntime {
 	if goos == "windows" {
+		// Opt in only when the caller also uses cmd syntax in its prompts.
+		if getenv("ZERO_WINDOWS_SHELL") == "cmd" {
+			return shellRuntime{GOOS: goos, Executable: filepath.Join(getenv("SystemRoot"), "System32", "cmd.exe"), Syntax: "Windows cmd.exe", Kind: shellKindCmd}
+		}
 		for _, candidate := range windowsPowerShellCandidates(getenv) {
 			if path, err := lookPath(candidate); err == nil && strings.TrimSpace(path) != "" && usable(path) {
 				return shellRuntime{
