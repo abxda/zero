@@ -3,9 +3,11 @@
 package sandbox
 
 import (
+	"crypto/rand"
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -15,7 +17,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-func runWindowsCommandAsUser(token windows.Token, config WindowsSandboxCommandConfig) (int, error) {
+func runWindowsCommandAsUser(token windows.Token, config WindowsSandboxCommandConfig, capability string) (int, error) {
 	if len(config.Command) == 0 {
 		return 1, errorsNewWindowsProcess("missing command")
 	}
@@ -35,10 +37,11 @@ func runWindowsCommandAsUser(token windows.Token, config WindowsSandboxCommandCo
 	if err != nil {
 		return 1, err
 	}
-	desktopPtr, err := windows.UTF16PtrFromString(`winsta0\default`)
+	desktopPtr, closeDesktop, err := privateCommandDesktop(token, capability)
 	if err != nil {
-		return 1, fmt.Errorf("encode desktop: %w", err)
+		return 1, fmt.Errorf("create private desktop: %w", err)
 	}
+	defer closeDesktop()
 
 	stdin := windows.Handle(os.Stdin.Fd())
 	stdout := windows.Handle(os.Stdout.Fd())
@@ -155,4 +158,38 @@ func windowsEnvironmentBlock(env map[string]string) ([]uint16, error) {
 
 func errorsNewWindowsProcess(message string) error {
 	return fmt.Errorf("windows sandbox process: %s", message)
+}
+
+// GUI-linked runtimes need a desktop during DLL initialization. Never grant
+// the restricted token access to the user's interactive desktop. The private
+// desktop allows only reading, creating windows and writing objects (0x83).
+func privateCommandDesktop(token windows.Token, capability string) (*uint16, func(), error) {
+	user, err := token.GetTokenUser()
+	if err != nil {
+		return nil, nil, err
+	}
+	sd, err := windows.SecurityDescriptorFromString("D:P(A;;0x83;;;" + user.User.Sid.String() + ")(A;;0x83;;;" + capability + ")")
+	if err != nil {
+		return nil, nil, err
+	}
+	sa := windows.SecurityAttributes{Length: uint32(unsafe.Sizeof(windows.SecurityAttributes{})), SecurityDescriptor: sd}
+	var id [16]byte
+	if _, err = rand.Read(id[:]); err != nil {
+		return nil, nil, err
+	}
+	name := fmt.Sprintf("Zero%x", id)
+	ptr, _ := windows.UTF16PtrFromString(name)
+	dll := windows.NewLazySystemDLL("user32.dll")
+	h, _, err := dll.NewProc("CreateDesktopW").Call(uintptr(unsafe.Pointer(ptr)), 0, 0, 0, 0x83, uintptr(unsafe.Pointer(&sa)))
+	runtime.KeepAlive(sd)
+	if h == 0 {
+		return nil, nil, fmt.Errorf("CreateDesktopW: %w", err)
+	}
+	closeDesktop := func() { dll.NewProc("CloseDesktop").Call(h) }
+	desktopPtr, err := windows.UTF16PtrFromString("winsta0\\" + name)
+	if err != nil {
+		closeDesktop()
+		return nil, nil, err
+	}
+	return desktopPtr, closeDesktop, nil
 }

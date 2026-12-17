@@ -246,3 +246,7 @@ ACP emite github.com/Twigpine/zero/execution en tool_call_update cuando se confi
 ### Extensión de actividad para lean.11
 
 En ACP, el registro de herramientas señala las invocaciones de habilidades y conexiones después de la barrera de permisos. La notificación _zero/toolSizes da el tamaño en bytes del esquema registrado, sin argumentos ni resultados. En Linux con Bubblewrap, --info-fd permite recibir el identificador del proceso hijo por una tubería privada. Si no hay señal no se infiere que la llamada haya arrancado.
+
+### Escritorio privado de lean.12
+
+El auxiliar crea un escritorio aleatorio por comando con permisos de lectura de objetos, creación de ventanas y escritura de objetos para el usuario y la capacidad. No cambia los permisos del escritorio interactivo. Si falla, no lanza el comando. TestPortableCommands en Windows de escritorio con dos copias portables confirmó que R devuelve 42 y cmd, Go y GCC arrancan. Python sigue devolviendo 0xc0000142 y Git falla al abrir /dev/null. No se confirmó la causa de BCrypt.

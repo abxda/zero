@@ -92,7 +92,7 @@ func runWindowsSandboxCommand(config WindowsSandboxCommandConfig, stderr io.Writ
 		return 1
 	}
 	defer token.Close()
-	exitCode, err := runWindowsCommandAsUser(token, config)
+	exitCode, err := runWindowsCommandAsUser(token, config, tokenSIDs[0])
 	if err != nil {
 		fmt.Fprintln(stderr, WindowsSandboxCommandRunnerName+": "+err.Error())
 		return 1
